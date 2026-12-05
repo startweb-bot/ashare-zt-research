@@ -9,10 +9,12 @@ from typing import Any
 import pandas as pd
 
 from .fetcher import code_to_board_type, code_to_market, format_hhmmss
+from .lhb import analyze_lhb_chip_structure, parse_lhb_seats
 from .models import (
     DailyResearchReport,
     DieTingStock,
     IntradayBar,
+    LHBStock,
     MarketSentiment,
     PreviousZTStock,
     StockZTDetail,
@@ -411,6 +413,8 @@ def build_daily_report(
     prev_zt_df: pd.DataFrame,
     concepts_map: dict[str, dict[str, Any]],
     intraday_map: dict[str, dict[str, Any]],
+    lhb_df: pd.DataFrame | None = None,
+    lhb_seats_map: dict[str, dict[str, Any]] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -615,6 +619,76 @@ def build_daily_report(
     session_counts = [(k, raw_sess.get(k, 0)) for k in session_order]
     ladder = build_ladder(zt_stocks)
 
+    # 5.5 Parse Dragon-Tiger List (龙虎榜) and cross-link with ZT stocks
+    zt_by_code = {s.code: s for s in zt_stocks}
+    lhb_stocks: list[LHBStock] = []
+    if lhb_df is not None and not lhb_df.empty:
+        grouped_lhb: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for _, row in lhb_df.iterrows():
+            c = str(row.get("代码", "")).zfill(6)
+            grouped_lhb[c].append(row.to_dict())
+
+        seats_lookup = lhb_seats_map or {}
+        for c, rows in grouped_lhb.items():
+            # Prefer single-day entry over 3-day cumulative entry for primary metrics
+            single_rows = [r for r in rows if "连续三个交易日" not in str(r.get("上榜原因", ""))]
+            primary = single_rows[0] if single_rows else rows[0]
+            reasons = list(dict.fromkeys(str(r.get("上榜原因", "")).strip() for r in rows if r.get("上榜原因")))
+            primary_reason = reasons[0] if reasons else ""
+
+            net_amt = _safe_float(primary.get("龙虎榜净买额"))
+            seat_raw = seats_lookup.get(c) or {}
+            buy_seats = parse_lhb_seats(seat_raw.get("buy") or [], primary_reason)
+            sell_seats = parse_lhb_seats(seat_raw.get("sell") or [], primary_reason)
+
+            inst_net, north_net, lasa_ratio, tags, verdict, lhb_sum = analyze_lhb_chip_structure(
+                buy_seats, sell_seats, net_amt
+            )
+
+            zt_match = zt_by_code.get(c)
+            lhb_item = LHBStock(
+                code=c,
+                name=str(primary.get("名称", "")).strip(),
+                pct_chg=round(_safe_float(primary.get("涨跌幅")), 2),
+                close_price=_safe_float(primary.get("收盘价")),
+                turnover_rate=round(_safe_float(primary.get("换手率")), 2),
+                circulating_mv=_safe_float(primary.get("流通市值")),
+                lhb_net_amount=net_amt,
+                lhb_buy_amount=_safe_float(primary.get("龙虎榜买入额")),
+                lhb_sell_amount=_safe_float(primary.get("龙虎榜卖出额")),
+                lhb_deal_amount=_safe_float(primary.get("龙虎榜成交额")),
+                lhb_deal_ratio_pct=round(_safe_float(primary.get("成交额占总成交比")), 2),
+                net_ratio_pct=round(_safe_float(primary.get("净买额占总成交比")), 2),
+                reasons=reasons,
+                em_explain=str(primary.get("解读", "")).strip(),
+                is_zt_today=zt_match is not None,
+                primary_theme=zt_match.primary_theme if zt_match else "",
+                industry=zt_match.industry if zt_match else "",
+                inst_net_amount=inst_net,
+                north_net_amount=north_net,
+                lasa_buy_ratio_pct=lasa_ratio,
+                seat_tags=tags,
+                chip_verdict=verdict,
+                lhb_summary=lhb_sum,
+                buy_seats=buy_seats,
+                sell_seats=sell_seats,
+            )
+            lhb_stocks.append(lhb_item)
+
+            if zt_match is not None:
+                zt_match.on_lhb = True
+                zt_match.lhb_net_amount = net_amt
+                zt_match.lhb_inst_net = inst_net
+                zt_match.lhb_verdict = verdict
+                zt_match.lhb_summary = lhb_sum
+                zt_match.lhb_tags = tags
+                zt_match.lhb_reasons = reasons
+                zt_match.lhb_buy_seats = buy_seats
+                zt_match.lhb_sell_seats = sell_seats
+
+        # Sort LHB stocks: ZT today first, then net buy descending
+        lhb_stocks.sort(key=lambda x: (0 if x.is_zt_today else 1, -x.lhb_net_amount))
+
     # 6. Market sentiment KPIs
     zt_count = len(zt_stocks)
     zb_count = len(zb_stocks)
@@ -653,6 +727,9 @@ def build_daily_report(
         lianban_promotion_rate_pct=lb_promo_rate,
         total_zt_turnover=sum(s.turnover_amount for s in zt_stocks),
         total_zt_seal=sum(s.seal_amount for s in zt_stocks),
+        lhb_count=len(lhb_stocks),
+        zt_on_lhb_count=sum(1 for x in lhb_stocks if x.is_zt_today),
+        lhb_inst_net_total=sum(x.inst_net_amount for x in lhb_stocks),
     )
 
     return DailyResearchReport(
@@ -663,6 +740,7 @@ def build_daily_report(
         zb_stocks=zb_stocks,
         dt_stocks=dt_stocks,
         prev_zt_stocks=prev_zt_stocks,
+        lhb_stocks=lhb_stocks,
         theme_clusters=theme_clusters,
         industry_counts=industry_counts,
         pattern_counts=pattern_counts,

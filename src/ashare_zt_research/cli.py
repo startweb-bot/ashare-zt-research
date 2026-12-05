@@ -1,22 +1,30 @@
-"""CLI entry point for A-share daily limit-up research program."""
+"""CLI entry point for A-share daily limit-up & Dragon-Tiger List research program."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
+
+import requests
 
 from .analyzer import build_daily_report, format_yuan
 from .exporter_excel import export_excel
 from .exporter_html import export_html
+from .exporter_pages import update_pages_site
 from .fetcher import AShareFetcher
+from .models import DailyResearchReport
+
+CST = timezone(timedelta(hours=8))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="zt-research",
-        description="A股每日涨停股票深度调研程序：盘口指标 + 封板形态 + 1分钟分时涨停过程 + 题材主线归类",
+        description="A股每日涨停与龙虎榜深度调研程序：盘口指标 + 1分钟分时涨停过程 + 题材主线归类 + 龙虎榜席位拆解",
     )
     parser.add_argument(
         "--date",
@@ -25,10 +33,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="目标交易日（YYYYMMDD 或 YYYY-MM-DD）；省略时自动定位最近一个有效交易日",
     )
     parser.add_argument(
+        "--today-only",
+        action="store_true",
+        help="仅针对北京时间今日执行（用于定时任务：若今日休市/无数据则安全跳过并返回 0）",
+    )
+    parser.add_argument(
         "--out-dir",
         type=Path,
         default=Path("reports"),
         help="报告输出目录（默认：./reports）",
+    )
+    parser.add_argument(
+        "--site-dir",
+        type=Path,
+        default=None,
+        help="GitHub Pages 静态站点目录（传入后自动复制 HTML 报告、更新历史索引 index.html 与 manifest.json）",
+    )
+    parser.add_argument(
+        "--pages-url",
+        type=str,
+        default=os.environ.get("PAGES_URL", ""),
+        help="GitHub Pages 公开访问根地址（用于可选 Webhook 摘要卡片中的报告直达链接）",
     )
     parser.add_argument(
         "--cache-dir",
@@ -52,17 +77,81 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="跳过 F10 概念与主营业务拉取",
     )
     parser.add_argument(
+        "--no-lhb",
+        action="store_true",
+        help="跳过龙虎榜总表与买卖前五席位拉取",
+    )
+    parser.add_argument(
+        "--lhb-extra-limit",
+        type=int,
+        default=20,
+        help="除全部涨停上榜股外，额外拉取买卖前五席位的非涨停龙虎榜股票数量上限（按净买额绝对值排序，默认 20）",
+    )
+    parser.add_argument(
         "--workers",
         type=int,
         default=4,
-        help="并发拉取个股概念/分时的线程数（默认：4，建议不超过 6 以避免限流）",
+        help="并发拉取线程数（默认：4，建议不超过 6 以避免限流）",
     )
     parser.add_argument(
         "--export-json",
         action="store_true",
-        help="同时导出完整结构化 JSON 数据，便于二次分析或接入脚本",
+        help="同时导出完整结构化 JSON 数据",
     )
     return parser.parse_args(argv)
+
+
+def _send_optional_webhooks(report: DailyResearchReport, html_name: str, pages_url: str) -> None:
+    """Optionally notify Feishu / DingTalk / WeCom if webhook env vars are configured."""
+    s = report.sentiment
+    top_themes = "、".join(
+        f"{cl.theme}({cl.count})"
+        for cl in report.theme_clusters[:4]
+        if cl.theme != "独立/公告题材"
+    )
+    top_lhb = "、".join(
+        f"{x.name}({format_yuan(x.lhb_net_amount)})"
+        for x in report.lhb_stocks[:3]
+    )
+    report_link = f"{pages_url.rstrip('/')}/reports/{html_name}" if pages_url else ""
+
+    lines = [
+        f"📊 A股每日涨停与龙虎榜复盘 ({report.trade_date})",
+        f"• 涨停 {s.zt_count} 只（连板 {s.lianban_count} / 最高 {s.max_consecutive_boards}板）｜ 炸板 {s.zb_count} 只（封板率 {s.seal_rate_pct}%）｜ 跌停 {s.dt_count} 只",
+        f"• 昨涨停均涨 {s.prev_zt_avg_pct:+.2f}%（红盘率 {s.prev_zt_red_rate_pct}%）｜ 连板晋级率 {s.lianban_promotion_rate_pct}%",
+        f"• 核心题材：{top_themes or '分散'}",
+    ]
+    if s.lhb_count:
+        lines.append(
+            f"• 龙虎榜：{s.lhb_count} 只上榜（涨停 {s.zt_on_lhb_count} 只），机构净买 {format_yuan(s.lhb_inst_net_total)}；焦点：{top_lhb}"
+        )
+    if report_link:
+        lines.append(f"• 在线交互报告：{report_link}")
+    text = "\n".join(lines)
+
+    feishu = os.environ.get("FEISHU_WEBHOOK", "").strip()
+    if feishu:
+        try:
+            requests.post(feishu, json={"msg_type": "text", "content": {"text": text}}, timeout=10)
+            print("    已发送飞书 Webhook 复盘摘要")
+        except Exception as exc:
+            print(f"[warn] 飞书推送失败: {exc}")
+
+    wecom = os.environ.get("WECOM_WEBHOOK", "").strip()
+    if wecom:
+        try:
+            requests.post(wecom, json={"msgtype": "text", "text": {"content": text}}, timeout=10)
+            print("    已发送企业微信 Webhook 复盘摘要")
+        except Exception as exc:
+            print(f"[warn] 企业微信推送失败: {exc}")
+
+    dingtalk = os.environ.get("DINGTALK_WEBHOOK", "").strip()
+    if dingtalk:
+        try:
+            requests.post(dingtalk, json={"msgtype": "text", "text": {"content": text}}, timeout=10)
+            print("    已发送钉钉 Webhook 复盘摘要")
+        except Exception as exc:
+            print(f"[warn] 钉钉推送失败: {exc}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -73,31 +162,43 @@ def main(argv: list[str] | None = None) -> int:
         max_workers=max(1, args.workers),
     )
 
-    try:
-        date_yyyymmdd = fetcher.resolve_trade_date(args.date)
-    except Exception as exc:
-        print(f"[error] {exc}", file=sys.stderr)
-        return 1
+    if args.today_only and not args.date:
+        date_yyyymmdd = datetime.now(CST).strftime("%Y%m%d")
+    else:
+        try:
+            date_yyyymmdd = fetcher.resolve_trade_date(args.date)
+        except Exception as exc:
+            print(f"[error] {exc}", file=sys.stderr)
+            return 1
 
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
-    print(f"==> 开始调研 A 股涨停复盘数据：{date_dash}")
+    print(f"==> 开始调研 A 股涨停与龙虎榜复盘数据：{date_dash}")
 
-    zt_df = fetcher.fetch_zt_pool(date_yyyymmdd)
+    zt_df = fetcher.fetch_zt_pool(date_yyyymmdd, allow_empty=args.today_only)
     if zt_df.empty:
+        if args.today_only:
+            print(f"[skip] {date_dash} 为非交易日或收盘数据尚未发布，已安全跳过。")
+            return 0
         print(f"[error] {date_dash} 无涨停池数据（可能为非交易日或收盘数据尚未更新）。", file=sys.stderr)
         return 1
 
     zb_df = fetcher.fetch_zb_pool(date_yyyymmdd)
     dt_df = fetcher.fetch_dt_pool(date_yyyymmdd)
     prev_zt_df = fetcher.fetch_prev_zt_pool(date_yyyymmdd)
+    lhb_df = fetcher.fetch_lhb_summary(date_yyyymmdd) if not args.no_lhb else None
+
+    lhb_unique = lhb_df["代码"].nunique() if (lhb_df is not None and not lhb_df.empty) else 0
     print(
-        f"    已获取基础股池：涨停 {len(zt_df)} 只｜炸板 {len(zb_df)} 只｜跌停 {len(dt_df)} 只｜昨日涨停 {len(prev_zt_df)} 只"
+        f"    已获取基础股池：涨停 {len(zt_df)} 只｜炸板 {len(zb_df)} 只｜跌停 {len(dt_df)} 只｜"
+        f"昨日涨停 {len(prev_zt_df)} 只｜龙虎榜 {lhb_unique} 只"
     )
 
-    # Prepare batch list (code, estimated pre_close)
+    # Batch concepts & intraday for all ZT stocks
     batch_items: list[tuple[str, float]] = []
+    zt_code_set: set[str] = set()
     for _, row in zt_df.iterrows():
         code = str(row.get("代码", "")).zfill(6)
+        zt_code_set.add(code)
         close_p = float(row.get("最新价", 0.0) or 0.0)
         pct = float(row.get("涨跌幅", 0.0) or 0.0)
         est_pre = round(close_p / (1.0 + pct / 100.0), 4) if (100.0 + pct) != 0 else close_p
@@ -119,7 +220,31 @@ def main(argv: list[str] | None = None) -> int:
 
     intraday_ok = sum(1 for v in intraday_map.values() if v.get("bars"))
     concepts_ok = sum(1 for v in concepts_map.values() if v.get("concepts"))
-    print(f"    数据补全完成：分时轨迹 {intraday_ok}/{len(batch_items)} 只｜精准概念 {concepts_ok}/{len(batch_items)} 只")
+    print(f"    涨停补全完成：分时轨迹 {intraday_ok}/{len(batch_items)} 只｜精准概念 {concepts_ok}/{len(batch_items)} 只")
+
+    # Batch LHB top-5 seats: all ZT stocks on LHB + top N non-ZT LHB stocks by abs(net buy)
+    lhb_seats_map: dict[str, dict] = {}
+    if not args.no_lhb and lhb_df is not None and not lhb_df.empty:
+        lhb_codes_zt: list[str] = []
+        lhb_non_zt_scored: list[tuple[str, float]] = []
+        seen_c: set[str] = set()
+        for _, row in lhb_df.iterrows():
+            c = str(row.get("代码", "")).zfill(6)
+            if c in seen_c:
+                continue
+            seen_c.add(c)
+            if c in zt_code_set:
+                lhb_codes_zt.append(c)
+            else:
+                lhb_non_zt_scored.append((c, abs(float(row.get("龙虎榜净买额") or 0.0))))
+        lhb_non_zt_scored.sort(key=lambda x: -x[1])
+        seat_targets = lhb_codes_zt + [c for c, _ in lhb_non_zt_scored[: max(0, args.lhb_extra_limit)]]
+        print(
+            f"    正在拉取 {len(seat_targets)} 只龙虎榜个股的买卖前五席位（含全部 {len(lhb_codes_zt)} 只涨停上榜股）..."
+        )
+        lhb_seats_map = fetcher.fetch_batch_lhb_seats(seat_targets, date_yyyymmdd)
+        seats_ok = sum(1 for v in lhb_seats_map.values() if v.get("buy") or v.get("sell"))
+        print(f"    龙虎榜席位补全完成：{seats_ok}/{len(seat_targets)} 只")
 
     report = build_daily_report(
         date_yyyymmdd=date_yyyymmdd,
@@ -129,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
         prev_zt_df=prev_zt_df,
         concepts_map=concepts_map,
         intraday_map=intraday_map,
+        lhb_df=lhb_df,
+        lhb_seats_map=lhb_seats_map,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -146,15 +273,22 @@ def main(argv: list[str] | None = None) -> int:
             "zb_stocks": [z.to_dict() for z in report.zb_stocks],
             "dt_stocks": [d.to_dict() for d in report.dt_stocks],
             "prev_zt_stocks": [p.to_dict() for p in report.prev_zt_stocks],
+            "lhb_stocks": [x.to_dict() for x in report.lhb_stocks],
         }
         json_path.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         extra_paths.append(json_path)
 
+    pages_index: Path | None = None
+    if args.site_dir is not None:
+        pages_index = update_pages_site(report, html_path, args.site_dir)
+
+    _send_optional_webhooks(report, html_path.name, args.pages_url)
+
     # Console summary
     s = report.sentiment
-    print("\n" + "=" * 64)
-    print(f"📊 A股涨停复盘摘要 ({report.trade_date})")
-    print("=" * 64)
+    print("\n" + "=" * 68)
+    print(f"📊 A股涨停与龙虎榜复盘摘要 ({report.trade_date})")
+    print("=" * 68)
     print(
         f"涨停: {s.zt_count}只 (连板 {s.lianban_count} / 首板 {s.shouban_count}) | "
         f"炸板: {s.zb_count}只 (封板率 {s.seal_rate_pct}%) | 跌停: {s.dt_count}只"
@@ -164,7 +298,10 @@ def main(argv: list[str] | None = None) -> int:
         f"昨涨停均涨: {s.prev_zt_avg_pct:+.2f}% (红盘率 {s.prev_zt_red_rate_pct}%) | "
         f"连板晋级率: {s.lianban_promotion_rate_pct}%"
     )
-    print(f"涨停合计成交: {format_yuan(s.total_zt_turnover)} | 合计封单: {format_yuan(s.total_zt_seal)}")
+    print(
+        f"涨停合计成交: {format_yuan(s.total_zt_turnover)} | 合计封单: {format_yuan(s.total_zt_seal)} | "
+        f"龙虎榜: {s.lhb_count}只 (涨停上榜 {s.zt_on_lhb_count}只, 机构净买 {format_yuan(s.lhb_inst_net_total)})"
+    )
     print("\n🔥 核心题材主线 Top 5:")
     for cl in report.theme_clusters[:5]:
         top_names = "、".join(
@@ -172,9 +309,17 @@ def main(argv: list[str] | None = None) -> int:
             for x in cl.stocks[:5]
         )
         print(f"  - {cl.theme} ({cl.count}只, 最高{cl.max_boards}板, 封单{format_yuan(cl.total_seal_amount)}): {top_names}")
+
+    if report.lhb_stocks:
+        print("\n🐉 龙虎榜涨停焦点 Top 5:")
+        for item in [x for x in report.lhb_stocks if x.is_zt_today][:5]:
+            print(f"  - {item.name}({item.code}) [{item.chip_verdict}]: {item.lhb_summary}")
+
     print("\n✅ 报告已生成:")
     print(f"  - 交互式 HTML 报告: {html_path.resolve()}")
     print(f"  - Excel 明细工作簿: {xlsx_path.resolve()}")
+    if pages_index:
+        print(f"  - GitHub Pages 首页: {pages_index.resolve()}")
     for p in extra_paths:
         print(f"  - JSON 结构化数据: {p.resolve()}")
     return 0

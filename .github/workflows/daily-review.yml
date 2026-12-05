@@ -1,0 +1,93 @@
+name: Daily A-Share ZT & LHB Research
+
+on:
+  schedule:
+    # 北京时间 周一至周五 17:40（UTC 09:40），等待 16:30-17:30 龙虎榜数据发布完成
+    - cron: "40 9 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "可选：指定交易日 (YYYYMMDD 或 YYYY-MM-DD)，留空自动定位最近交易日"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-zt-research
+  cancel-in-progress: false
+
+jobs:
+  daily-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 & dependencies
+        run: uv sync --frozen --python 3.12
+
+      - name: Restore existing GitHub Pages archive (gh-pages)
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git clone --depth 1 --branch gh-pages "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" site
+            rm -rf site/.git
+          else
+            mkdir -p site
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run daily A-share limit-up & LHB research
+        id: research
+        env:
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            uv run zt-research --today-only --site-dir site --workers 3 --refresh
+          elif [ -n "${{ inputs.date }}" ]; then
+            uv run zt-research --date "${{ inputs.date }}" --site-dir site --workers 3 --refresh
+          else
+            uv run zt-research --site-dir site --workers 3 --refresh
+          fi
+
+          if ls reports/zt_report_*.html 1>/dev/null 2>&1; then
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Excel & HTML report artifacts
+        if: steps.research.outputs.generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ashare-zt-report-${{ github.run_id }}
+          path: |
+            reports/zt_report_*.xlsx
+            reports/zt_report_*.html
+          retention-days: 60
+
+      - name: Publish updated site to gh-pages branch
+        if: steps.research.outputs.generated == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd site
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(pages): update daily A-share ZT & LHB report"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin gh-pages

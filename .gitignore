@@ -10,6 +10,7 @@ build/
 # Local cache & generated reports
 cache/
 reports/
+site/
 
 # OS & editor files
 .DS_Store

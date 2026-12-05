@@ -100,7 +100,10 @@ class AShareFetcher:
 
     def _write_json_cache(self, path: Path, payload: Any) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
 
     def resolve_trade_date(self, date_str: str | None = None) -> str:
         """Normalize date string to YYYYMMDD, or find the most recent trading day with ZT data."""
@@ -167,6 +170,77 @@ class AShareFetcher:
         return self._fetch_pool_with_cache(
             date_yyyymmdd, "prev_zt_pool", ak.stock_zt_pool_previous_em, allow_empty=True
         )
+
+    def fetch_lhb_summary(self, date_yyyymmdd: str) -> pd.DataFrame:
+        """Fetch Dragon-Tiger List (龙虎榜) daily summary table with retry & disk cache."""
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "lhb_summary.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None:
+            return pd.DataFrame(cached)
+
+        for attempt in range(2):
+            try:
+                df = ak.stock_lhb_detail_em(start_date=date_yyyymmdd, end_date=date_yyyymmdd)
+                if df is None or df.empty:
+                    return pd.DataFrame()
+                records = df.to_dict(orient="records")
+                self._write_json_cache(cache_path, records)
+                return df
+            except Exception as exc:
+                if attempt == 0:
+                    time.sleep(0.8)
+                else:
+                    print(f"[warn] 拉取龙虎榜总表 ({date_yyyymmdd}) 失败: {exc}")
+        return pd.DataFrame()
+
+    def fetch_lhb_stock_seats(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch top-5 buy & sell trading seats for a single LHB stock."""
+        c = str(code).zfill(6)
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "lhb_seats" / f"{c}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None:
+            return cached
+
+        buy_rows: list[dict[str, Any]] = []
+        sell_rows: list[dict[str, Any]] = []
+        for flag, target in (("买入", "buy"), ("卖出", "sell")):
+            for attempt in range(2):
+                try:
+                    if self.request_delay > 0:
+                        time.sleep(self.request_delay)
+                    df = ak.stock_lhb_stock_detail_em(symbol=c, date=date_yyyymmdd, flag=flag)
+                    if df is not None and not df.empty:
+                        recs = df.to_dict(orient="records")
+                        if target == "buy":
+                            buy_rows = recs
+                        else:
+                            sell_rows = recs
+                    break
+                except Exception:
+                    if attempt == 0:
+                        time.sleep(0.6)
+
+        result = {"code": c, "buy": buy_rows, "sell": sell_rows}
+        if buy_rows or sell_rows:
+            self._write_json_cache(cache_path, result)
+        return result
+
+    def fetch_batch_lhb_seats(self, codes: list[str], date_yyyymmdd: str) -> dict[str, dict[str, Any]]:
+        """Concurrently fetch top-5 LHB seats for a list of stock codes."""
+        seats_map: dict[str, dict[str, Any]] = {}
+        uniq_codes = list(dict.fromkeys(str(c).zfill(6) for c in codes))
+        if not uniq_codes:
+            return seats_map
+
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            futures = {pool.submit(self.fetch_lhb_stock_seats, c, date_yyyymmdd): c for c in uniq_codes}
+            for fut in as_completed(futures):
+                c = futures[fut]
+                try:
+                    seats_map[c] = fut.result()
+                except Exception:
+                    seats_map[c] = {"code": c, "buy": [], "sell": []}
+        return seats_map
 
     def fetch_stock_concepts(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
         """Fetch precise concept tags & main business description from Eastmoney F10."""

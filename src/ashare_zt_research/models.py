@@ -25,6 +25,57 @@ class IntradayBar:
 
 
 @dataclass
+class LHBSeat:
+    """Single top-5 Dragon-Tiger List (龙虎榜) trading seat."""
+
+    name: str
+    role: str  # 机构 / 北向 / 知名游资 / 量化 / 拉萨散户 / 普通席位
+    tag: str  # e.g. 章盟主 / 机构专用 / 拉萨天团
+    buy_amount: float
+    sell_amount: float
+    net_amount: float
+    buy_ratio_pct: float
+    sell_ratio_pct: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class LHBStock:
+    """Dragon-Tiger List (龙虎榜) summary & top-5 seats for one stock."""
+
+    code: str
+    name: str
+    pct_chg: float
+    close_price: float
+    turnover_rate: float
+    circulating_mv: float
+    lhb_net_amount: float
+    lhb_buy_amount: float
+    lhb_sell_amount: float
+    lhb_deal_amount: float
+    lhb_deal_ratio_pct: float
+    net_ratio_pct: float
+    reasons: list[str]
+    em_explain: str  # 东财自带解读
+    is_zt_today: bool = False
+    primary_theme: str = ""
+    industry: str = ""
+    inst_net_amount: float = 0.0
+    north_net_amount: float = 0.0
+    lasa_buy_ratio_pct: float = 0.0
+    seat_tags: list[str] = field(default_factory=list)
+    chip_verdict: str = ""
+    lhb_summary: str = ""
+    buy_seats: list[LHBSeat] = field(default_factory=list)
+    sell_seats: list[LHBSeat] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class StockZTDetail:
     """Comprehensive limit-up record for one stock on a given trading day."""
 
@@ -66,6 +117,17 @@ class StockZTDetail:
     process_summary: str = ""  # 涨停过程自然语言还原
     intraday_source: str = ""  # eastmoney_1m / tencent_1m / sina_5m / none
     intraday_bars: list[IntradayBar] = field(default_factory=list)
+
+    # Dragon-Tiger List (龙虎榜) fields if stock appeared on LHB today
+    on_lhb: bool = False
+    lhb_net_amount: float = 0.0
+    lhb_inst_net: float = 0.0
+    lhb_verdict: str = ""
+    lhb_summary: str = ""
+    lhb_tags: list[str] = field(default_factory=list)
+    lhb_reasons: list[str] = field(default_factory=list)
+    lhb_buy_seats: list[LHBSeat] = field(default_factory=list)
+    lhb_sell_seats: list[LHBSeat] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -165,6 +227,9 @@ class MarketSentiment:
     lianban_promotion_rate_pct: float  # 昨日连板今日晋级率
     total_zt_turnover: float  # 涨停股总成交额
     total_zt_seal: float  # 涨停股总封单额
+    lhb_count: int = 0  # 龙虎榜上榜股票数(去重)
+    zt_on_lhb_count: int = 0  # 涨停股上榜数
+    lhb_inst_net_total: float = 0.0  # 上榜股机构合计净买额
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -181,6 +246,7 @@ class DailyResearchReport:
     zb_stocks: list[ZhaBanStock]
     dt_stocks: list[DieTingStock]
     prev_zt_stocks: list[PreviousZTStock]
+    lhb_stocks: list[LHBStock]
     theme_clusters: list[ThemeCluster]
     industry_counts: list[tuple[str, int]]
     pattern_counts: list[tuple[str, int]]

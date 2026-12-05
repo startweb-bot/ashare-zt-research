@@ -87,6 +87,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "换手率(%)",
         "流通市值(亿)",
         "涨停过程文字复盘",
+        "龙虎榜资金定性",
+        "龙虎榜净买(万)",
         "精准概念标签",
         "主营业务简介",
     ]
@@ -118,6 +120,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             st.turnover_rate,
             round(st.circulating_mv / 1e8, 2),
             st.process_summary,
+            st.lhb_verdict if st.on_lhb else "",
+            round(st.lhb_net_amount / 1e4, 1) if st.on_lhb else "",
             "、".join(st.concepts[:10]),
             st.main_business,
         ]
@@ -131,9 +135,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.border = THIN_BORDER
             if is_zebra:
                 cell.fill = ZEBRA_FILL
-            if c_idx in (23, 24, 25):
+            if c_idx in (23, 26, 27):
                 cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-            elif c_idx in (3, 7, 8, 9, 10):
+            elif c_idx in (3, 7, 8, 9, 10, 24):
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             else:
                 cell.alignment = Alignment(horizontal="center", vertical="center")
@@ -152,12 +156,14 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             ws_zt.cell(row=r_idx, column=12).font = RED_FONT
         if st.intraday_low_pct < 0:
             ws_zt.cell(row=r_idx, column=13).font = GREEN_FONT
+        if st.on_lhb:
+            ws_zt.cell(row=r_idx, column=25).font = RED_FONT if st.lhb_net_amount >= 0 else GREEN_FONT
 
     ws_zt.freeze_panes = "D2"
     ws_zt.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(report.zt_stocks) + 1}"
     _apply_table_widths(
         ws_zt,
-        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 11, 12, 11, 10, 12, 46, 36, 40],
+        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 11, 12, 11, 10, 12, 46, 18, 14, 36, 40],
     )
 
     # ------------------------------------------------------------------
@@ -328,6 +334,86 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             ws_prev.cell(row=r_i, column=8).fill = RED_BG
     ws_prev.freeze_panes = "D2"
     _apply_table_widths(ws_prev, [6, 10, 12, 14, 10, 14, 12, 13, 10, 12, 11, 11])
+
+    # ------------------------------------------------------------------
+    # Sheet 6: 龙虎榜资金拆解
+    # ------------------------------------------------------------------
+    ws_lhb = wb.create_sheet("龙虎榜资金拆解")
+    lhb_headers = [
+        "序号",
+        "代码",
+        "名称",
+        "是否涨停",
+        "涨幅(%)",
+        "龙虎榜净买(万)",
+        "机构净买(万)",
+        "北向净买(万)",
+        "拉萨占买五(%)",
+        "筹码定性",
+        "席位标签",
+        "买一席位及买额",
+        "卖一席位及卖额",
+        "龙虎榜汇总分析",
+        "上榜原因",
+        "东财解读",
+    ]
+    ws_lhb.append(lhb_headers)
+    _style_header_row(ws_lhb, 1, len(lhb_headers))
+    for i, item in enumerate(report.lhb_stocks, start=1):
+        top_buy = (
+            f"{item.buy_seats[0].tag or item.buy_seats[0].name} ({format_yuan(item.buy_seats[0].buy_amount)})"
+            if item.buy_seats
+            else ""
+        )
+        top_sell = (
+            f"{item.sell_seats[0].tag or item.sell_seats[0].name} ({format_yuan(item.sell_seats[0].sell_amount)})"
+            if item.sell_seats
+            else ""
+        )
+        ws_lhb.append(
+            [
+                i,
+                item.code,
+                item.name,
+                "涨停" if item.is_zt_today else "",
+                item.pct_chg,
+                round(item.lhb_net_amount / 1e4, 1),
+                round(item.inst_net_amount / 1e4, 1) if item.buy_seats or item.sell_seats else "",
+                round(item.north_net_amount / 1e4, 1) if item.buy_seats or item.sell_seats else "",
+                item.lasa_buy_ratio_pct if item.buy_seats else "",
+                item.chip_verdict,
+                "、".join(item.seat_tags),
+                top_buy,
+                top_sell,
+                item.lhb_summary,
+                "；".join(item.reasons),
+                item.em_explain,
+            ]
+        )
+        r_i = i + 1
+        ws_lhb.row_dimensions[r_i].height = 30
+        for c_i in range(1, len(lhb_headers) + 1):
+            cell = ws_lhb.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (10, 11, 12, 13, 14, 15, 16) else "center",
+                vertical="center",
+                wrap_text=(c_i in (12, 13, 14, 15)),
+            )
+        if item.is_zt_today:
+            ws_lhb.cell(row=r_i, column=4).font = RED_FONT
+            ws_lhb.cell(row=r_i, column=4).fill = RED_BG
+        ws_lhb.cell(row=r_i, column=5).font = RED_FONT if item.pct_chg >= 0 else GREEN_FONT
+        ws_lhb.cell(row=r_i, column=6).font = RED_FONT if item.lhb_net_amount >= 0 else GREEN_FONT
+        if item.inst_net_amount > 0:
+            ws_lhb.cell(row=r_i, column=7).font = RED_FONT
+        elif item.inst_net_amount < 0:
+            ws_lhb.cell(row=r_i, column=7).font = GREEN_FONT
+
+    ws_lhb.freeze_panes = "D2"
+    ws_lhb.auto_filter.ref = f"A1:{get_column_letter(len(lhb_headers))}{len(report.lhb_stocks) + 1}"
+    _apply_table_widths(ws_lhb, [6, 10, 12, 9, 9, 14, 13, 13, 13, 16, 22, 28, 28, 36, 30, 24])
 
     wb.save(out)
     return out
