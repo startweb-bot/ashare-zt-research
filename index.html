@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>A股每日涨停与龙虎榜复盘看板</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --up: #dc2626;
+    --up-soft: #fee2e2;
+    --down: #16a34a;
+    --amber: #d97706;
+    --amber-soft: #fef3c7;
+    --blue: #2563eb;
+    --blue-soft: #dbeafe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 56px; }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #1d4ed8 100%);
+    color: #fff; border-radius: 16px; padding: 24px 26px; margin-bottom: 20px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  }
+  .hero h1 { margin: 0 0 6px; font-size: 24px; }
+  .hero p { margin: 0; color: #cbd5e1; font-size: 13.5px; }
+  .latest-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 18px 20px; margin-bottom: 20px; box-shadow: 0 2px 10px rgba(15,23,42,.05);
+  }
+  .latest-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .btn-primary {
+    display: inline-block; background: var(--blue); color: #fff; text-decoration: none;
+    padding: 8px 16px; border-radius: 9px; font-weight: 600; font-size: 13.5px;
+  }
+  .btn-primary:hover { opacity: 0.92; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; }
+  .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .kpi .l { font-size: 11.5px; color: var(--muted); }
+  .kpi .v { font-size: 19px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); } .blue { color: var(--blue); } .amber { color: var(--amber); }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 16px 18px; box-shadow: 0 2px 10px rgba(15,23,42,.05);
+  }
+  .panel h2 { margin: 0 0 12px; font-size: 16px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; background: var(--surface-2); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: var(--blue-soft); color: var(--blue); margin-right: 4px; }
+  .pill-up { background: var(--up-soft); color: var(--up); }
+  a.row-link { color: var(--blue); font-weight: 600; text-decoration: none; }
+  a.row-link:hover { text-decoration: underline; }
+  .footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>A股每日涨停与龙虎榜复盘看板</h1>
+    <p>由 GitHub Actions 每个交易日收盘后自动运行生成 ｜ 涵盖涨停池、1分钟分时涨停过程、题材主线聚类与龙虎榜买卖前五席位</p>
+  </div>
+
+  
+  <div class="latest-card">
+    <div class="latest-head">
+      <div>
+        <span class="pill pill-up">最新复盘</span>
+        <strong style="font-size:18px;margin-left:4px;">2026-12-04</strong>
+        <span style="color:var(--muted);font-size:12.5px;margin-left:8px;">主线：量子科技(9) / 储能概念(5) / 电商概念(5)</span>
+      </div>
+      <a class="btn-primary" href="reports/zt_report_20261204.html">查看 2026-12-04 完整交互报告 →</a>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">涨停家数</div><div class="v up">37</div></div>
+      <div class="kpi"><div class="l">封板率 / 炸板</div><div class="v amber">57.81% (27)</div></div>
+      <div class="kpi"><div class="l">跌停家数</div><div class="v down">57</div></div>
+      <div class="kpi"><div class="l">最高连板</div><div class="v up">3连板</div></div>
+      <div class="kpi"><div class="l">昨涨停均涨</div><div class="v down">-3.22%</div></div>
+      <div class="kpi"><div class="l">龙虎榜(涨停上榜)</div><div class="v blue">76 (26)</div></div>
+    </div>
+  </div>
+  
+
+  <div class="panel">
+    <h2>历史复盘归档（共 1 个交易日）</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>交易日</th>
+            <th>涨停</th>
+            <th>炸板 / 封板率</th>
+            <th>跌停</th>
+            <th>最高连板</th>
+            <th>昨涨停均涨</th>
+            <th>龙虎榜(涨停)</th>
+            <th>核心题材主线 Top 3</th>
+            <th>报告</th>
+          </tr>
+        </thead>
+        <tbody>
+          
+          <tr>
+            <td><strong>2026-12-04</strong></td>
+            <td class="up"><strong>37</strong></td>
+            <td>27 / 57.81%</td>
+            <td class="down">57</td>
+            <td class="up">3板</td>
+            <td class="down">-3.22%</td>
+            <td>76 (26)</td>
+            <td><span class="pill">量子科技(9)</span><span class="pill">储能概念(5)</span><span class="pill">电商概念(5)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261204.html">打开报告 →</a></td>
+          </tr>
+          
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="footer">
+    最后更新时间：2026-12-05 21:59:02 ｜ Powered by ashare-zt-research &amp; GitHub Pages
+  </div>
+</div>
+</body>
+</html>

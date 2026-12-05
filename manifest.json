@@ -1,0 +1,23 @@
+[
+  {
+    "trade_date": "2026-12-04",
+    "zt_count": 37,
+    "zb_count": 27,
+    "dt_count": 57,
+    "seal_rate_pct": 57.81,
+    "max_boards": 3,
+    "lianban_count": 10,
+    "prev_zt_avg_pct": -3.22,
+    "promotion_rate_pct": 11.24,
+    "lhb_count": 76,
+    "zt_on_lhb_count": 26,
+    "lhb_inst_net_str": "-3225万",
+    "top_themes": [
+      "量子科技(9)",
+      "储能概念(5)",
+      "电商概念(5)"
+    ],
+    "report_href": "reports/zt_report_20261204.html",
+    "updated_at": "2026-12-05 21:59:01"
+  }
+]
