@@ -1,0 +1,671 @@
+"""Analytical engine: market sentiment, intraday limit-up process reconstruction, and theme clustering."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from datetime import datetime
+from typing import Any
+
+import pandas as pd
+
+from .fetcher import code_to_board_type, code_to_market, format_hhmmss
+from .models import (
+    DailyResearchReport,
+    DieTingStock,
+    IntradayBar,
+    MarketSentiment,
+    PreviousZTStock,
+    StockZTDetail,
+    ThemeCluster,
+    ZhaBanStock,
+)
+
+# Tags that are structural/index/regional noise rather than actionable themes
+EXCLUDE_CONCEPT_TAGS = {
+    "融资融券",
+    "深股通",
+    "沪股通",
+    "陆股通",
+    "富时罗素",
+    "标普概念",
+    "MSCI中国",
+    "中证500",
+    "沪深300",
+    "上证380",
+    "深成500",
+    "证金持股",
+    "汇金持股",
+    "养老金",
+    "社保重仓",
+    "QFII重仓",
+    "转债标的",
+    "破净股",
+    "高股息",
+    "微盘股",
+    "小盘股",
+    "百元股",
+    "次新股",
+    "注册制次新股",
+    "专精特新",
+    "独角兽",
+    "参股新三板",
+    "股权激励",
+    "员工持股",
+    "机构重仓",
+    "HS300_",
+    "SZ50_",
+    "ZZ500",
+}
+
+# Broad umbrella concepts that should yield to sharper sub-themes when both have >=2 ZT stocks
+BROAD_UMBRELLA_TAGS = {
+    "国企改革",
+    "央国企改革",
+    "央企改革",
+    "一带一路",
+    "西部大开发",
+    "成渝特区",
+    "长三角一体化",
+    "粤港澳",
+    "京津冀",
+    "新疆振兴",
+    "东北振兴",
+    "海峡西岸",
+    "军工",
+    "军民融合",
+    "人工智能",
+    "大数据",
+    "云计算",
+    "物联网",
+    "5G概念",
+    "区块链",
+    "工业互联",
+    "工业互联网",
+    "数字经济",
+    "通信技术",
+    "信创",
+    "国产软件",
+    "电子商务",
+    "网红经济",
+    "跨境电商",
+    "创投",
+    "股权转让",
+    "壳资源",
+    "新能源车",
+    "新能源汽车",
+    "新能源",
+    "机器人概念",
+    "芯片概念",
+    "国产芯片",
+    "半导体概念",
+    "华为概念",
+    "汽车电子",
+    "消费电子",
+}
+
+
+def format_zt_stats_label(zt_stats: str, consecutive_boards: int) -> str:
+    """Convert '5/4' -> '5天4板', '1/1' -> '首板'."""
+    raw = str(zt_stats or "").strip()
+    if "/" in raw:
+        parts = raw.split("/")
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            days, boards = int(parts[0]), int(parts[1])
+            if days == 1 and boards == 1:
+                return "首板"
+            if days == boards:
+                return f"{boards}连板"
+            return f"{days}天{boards}板"
+    return "首板" if consecutive_boards <= 1 else f"{consecutive_boards}连板"
+
+
+def format_yuan(val: float) -> str:
+    """Human-readable CNY amount."""
+    if abs(val) >= 1e8:
+        return f"{val / 1e8:.2f}亿"
+    if abs(val) >= 1e4:
+        return f"{val / 1e4:.0f}万"
+    return f"{val:.0f}元"
+
+
+def classify_seal_session(first_seal_time: str) -> str:
+    """Bucket first seal time into trading sessions."""
+    t = first_seal_time or "--:--:--"
+    if t <= "09:26:00":
+        return "集合竞价(09:25)"
+    if t <= "10:00:00":
+        return "早盘前30分(09:30-10:00)"
+    if t <= "11:30:05":
+        return "上午盘(10:00-11:30)"
+    if t < "14:30:00":
+        return "午后盘(13:00-14:30)"
+    return "尾盘(14:30-15:00)"
+
+
+def classify_seal_pattern(
+    first_seal_time: str,
+    break_count: int,
+    open_pct: float,
+    intraday_low_pct: float,
+    close_pct: float,
+) -> str:
+    """Classify intraday limit-up pattern into standard A-share categories."""
+    is_auction_limit = first_seal_time <= "09:26:00"
+    if is_auction_limit:
+        if break_count == 0 and intraday_low_pct >= close_pct - 0.45:
+            return "一字板"
+        return "T字板"
+
+    if break_count >= 2:
+        return "烂板回封"
+    if break_count == 1:
+        return "分歧回封"
+
+    # Zero breaks after continuous trading started
+    if first_seal_time <= "09:35:00":
+        return "早盘秒板"
+    if first_seal_time <= "10:00:00":
+        if open_pct <= 0.0 and intraday_low_pct <= -1.0:
+            return "深水反核板"
+        return "早盘强势板"
+    if first_seal_time <= "11:30:05":
+        return "上午震荡板"
+    if first_seal_time >= "14:30:00":
+        return "尾盘偷袭板"
+    return "午后拉升板"
+
+
+def _describe_open(open_pct: float, close_pct: float) -> str:
+    if open_pct >= close_pct - 0.35:
+        return f"竞价涨停一字开(+{open_pct:.2f}%)"
+    if open_pct >= 5.0:
+        return f"竞价大幅高开(+{open_pct:.2f}%)"
+    if open_pct >= 1.5:
+        return f"竞价高开(+{open_pct:.2f}%)"
+    if open_pct > -1.0:
+        sign = "+" if open_pct >= 0 else ""
+        return f"平开附近({sign}{open_pct:.2f}%)"
+    if open_pct > -4.0:
+        return f"低开({open_pct:.2f}%)"
+    return f"大幅低开({open_pct:.2f}%)"
+
+
+def build_process_summary(stock: StockZTDetail) -> str:
+    """Generate a concise natural-language summary of how the stock hit limit-up."""
+    parts: list[str] = []
+
+    if stock.intraday_bars:
+        parts.append(_describe_open(stock.open_pct, stock.pct_chg))
+        if stock.seal_pattern == "一字板":
+            parts.append("全天一字封死未开板")
+        elif stock.seal_pattern == "T字板":
+            parts.append(
+                f"盘中炸板{max(1, stock.break_count)}次，最低回落至{stock.intraday_low_pct:+.2f}%，"
+                f"{stock.last_seal_time[:5]}回封至收盘"
+            )
+        else:
+            if stock.intraday_low_pct < -1.5:
+                parts.append(f"盘中下探至{stock.intraday_low_pct:+.2f}%后反抽拉升")
+            elif stock.intraday_low_pct < stock.open_pct - 1.5:
+                parts.append(f"盘中震荡最低回踩{stock.intraday_low_pct:+.2f}%")
+
+            if stock.break_count == 0:
+                parts.append(f"{stock.first_seal_time[:5]}首次封板并稳固至收盘")
+            else:
+                parts.append(
+                    f"{stock.first_seal_time[:5]}首封，盘中炸板{stock.break_count}次，"
+                    f"{stock.last_seal_time[:5]}最终回封"
+                )
+    else:
+        if stock.first_seal_time <= "09:26:00" and stock.break_count == 0:
+            parts.append("竞价09:25一字封板，全天未开板")
+        elif stock.break_count == 0:
+            parts.append(f"{stock.first_seal_time[:5]}封板，全天未开板")
+        else:
+            parts.append(
+                f"{stock.first_seal_time[:5]}首封，盘中炸板{stock.break_count}次，"
+                f"{stock.last_seal_time[:5]}回封至收盘"
+            )
+
+    parts.append(
+        f"收盘封单{format_yuan(stock.seal_amount)}（占流通市值{stock.seal_to_mv_pct:.2f}%），"
+        f"换手{stock.turnover_rate:.1f}%"
+    )
+    return "；".join(parts) + "。"
+
+
+def _filter_concepts(raw_concepts: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for c in raw_concepts:
+        name = str(c).strip()
+        if not name or name in EXCLUDE_CONCEPT_TAGS or name in seen:
+            continue
+        if any(k in name for k in ("昨日", "近期", "百日", "热股", "板块", "亏损", "减持", "预增", "预亏")):
+            continue
+        seen.add(name)
+        cleaned.append(name)
+    return cleaned
+
+
+def assign_primary_themes(stocks: list[StockZTDetail]) -> list[ThemeCluster]:
+    """Cluster limit-up stocks into high-signal daily themes using specificity-weighted co-occurrence."""
+    if not stocks:
+        return []
+
+    # Step 1: Collect candidate concept memberships
+    concept_members: dict[str, list[StockZTDetail]] = defaultdict(list)
+    for st in stocks:
+        for c in st.concepts:
+            concept_members[c].append(st)
+
+    # Step 2: Score each concept with >= 2 limit-up stocks
+    # Prioritize: sharper concepts (not broad umbrella), more members, higher consecutive boards, earlier seal
+    def score_concept(tag: str, members: list[StockZTDetail]) -> float:
+        n = len(members)
+        if n < 2:
+            return -1.0
+        board_bonus = sum(max(1, m.consecutive_boards) ** 1.3 for m in members) * 0.9
+        auction_bonus = sum(1.5 for m in members if m.first_seal_time <= "09:26:00")
+        early_bonus = sum(0.6 for m in members if "09:26:00" < m.first_seal_time <= "10:00:00")
+        umbrella_penalty = 0.28 if tag in BROAD_UMBRELLA_TAGS else 1.0
+        # Slight penalty for mega-common tags that appear on > 40% of all ZT stocks
+        overbroad_penalty = 0.65 if (len(stocks) >= 15 and n > len(stocks) * 0.40) else 1.0
+        return (n * 2.4 + board_bonus + auction_bonus + early_bonus) * umbrella_penalty * overbroad_penalty
+
+    # Iteratively pick the strongest remaining theme among unassigned stocks
+    assigned_codes: set[str] = set()
+    clusters_map: dict[str, list[StockZTDetail]] = defaultdict(list)
+
+    while True:
+        best_tag = None
+        best_score = -1.0
+        best_members: list[StockZTDetail] = []
+
+        for tag, members in concept_members.items():
+            rem = [m for m in members if m.code not in assigned_codes]
+            if len(rem) < 2:
+                continue
+            sc = score_concept(tag, rem)
+            if sc > best_score:
+                best_score = sc
+                best_tag = tag
+                best_members = rem
+
+        if not best_tag:
+            break
+
+        for m in best_members:
+            m.primary_theme = best_tag
+            assigned_codes.add(m.code)
+            clusters_map[best_tag].append(m)
+
+    # Step 3: For remaining unassigned stocks, check if they belong to an already formed active theme
+    # (already covered above since we took all `rem` of best_tag, so remaining have no >=2 shared concept).
+    # Group remaining by industry if >= 2 share the same industry, otherwise "独立/公告题材".
+    unassigned = [s for s in stocks if s.code not in assigned_codes]
+    ind_groups: dict[str, list[StockZTDetail]] = defaultdict(list)
+    for st in unassigned:
+        ind_groups[st.industry or "其他"].append(st)
+
+    for ind, members in ind_groups.items():
+        if len(members) >= 2:
+            theme_name = f"{ind}（行业联动）"
+            for m in members:
+                m.primary_theme = theme_name
+                clusters_map[theme_name].append(m)
+        else:
+            for m in members:
+                m.primary_theme = "独立/公告题材"
+                clusters_map["独立/公告题材"].append(m)
+
+    # Step 4: Build sorted ThemeCluster objects
+    clusters: list[ThemeCluster] = []
+    for theme, members in clusters_map.items():
+        members_sorted = sorted(
+            members,
+            key=lambda x: (-x.consecutive_boards, x.first_seal_time, -x.seal_amount),
+        )
+        clusters.append(
+            ThemeCluster(
+                theme=theme,
+                count=len(members_sorted),
+                max_boards=max(m.consecutive_boards for m in members_sorted),
+                total_seal_amount=sum(m.seal_amount for m in members_sorted),
+                total_turnover_amount=sum(m.turnover_amount for m in members_sorted),
+                earliest_seal_time=min(m.first_seal_time for m in members_sorted),
+                stocks=members_sorted,
+            )
+        )
+
+    # Keep "独立/公告题材" at the bottom; sort others by count desc, max_boards desc, seal desc
+    clusters.sort(
+        key=lambda c: (
+            1 if c.theme == "独立/公告题材" else 0,
+            -c.count,
+            -c.max_boards,
+            -c.total_seal_amount,
+        )
+    )
+    return clusters
+
+
+def build_ladder(stocks: list[StockZTDetail]) -> dict[str, list[StockZTDetail]]:
+    """Group stocks into consecutive-board ladder buckets (e.g., 3连板, 2连板, 高频反包, 首板)."""
+    buckets: dict[str, list[StockZTDetail]] = {}
+    by_boards: dict[int, list[StockZTDetail]] = defaultdict(list)
+    fanbao: list[StockZTDetail] = []
+    pure_shouban: list[StockZTDetail] = []
+
+    for st in stocks:
+        if st.consecutive_boards >= 2:
+            by_boards[st.consecutive_boards].append(st)
+        else:
+            # Check if it's a multi-board-in-N-days rebound ("反包", e.g., 11/6, 6/4)
+            is_fanbao = False
+            if "/" in st.zt_stats:
+                p = st.zt_stats.split("/")
+                if len(p) == 2 and p[1].isdigit() and int(p[1]) >= 2:
+                    is_fanbao = True
+            if is_fanbao:
+                fanbao.append(st)
+            else:
+                pure_shouban.append(st)
+
+    for b in sorted(by_boards.keys(), reverse=True):
+        buckets[f"{b}连板"] = sorted(by_boards[b], key=lambda x: (x.first_seal_time, -x.seal_amount))
+
+    if fanbao:
+        buckets["高频反包（非连续多板）"] = sorted(
+            fanbao, key=lambda x: (x.first_seal_time, -x.seal_amount)
+        )
+    if pure_shouban:
+        buckets["首板"] = sorted(pure_shouban, key=lambda x: (x.first_seal_time, -x.seal_amount))
+
+    return buckets
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        if pd.isna(val):
+            return default
+        return float(val)
+    except Exception:
+        return default
+
+
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        if pd.isna(val):
+            return default
+        return int(float(val))
+    except Exception:
+        return default
+
+
+def build_daily_report(
+    date_yyyymmdd: str,
+    zt_df: pd.DataFrame,
+    zb_df: pd.DataFrame,
+    dt_df: pd.DataFrame,
+    prev_zt_df: pd.DataFrame,
+    concepts_map: dict[str, dict[str, Any]],
+    intraday_map: dict[str, dict[str, Any]],
+) -> DailyResearchReport:
+    """Assemble the complete analyzed DailyResearchReport."""
+    date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+
+    # 1. Parse ZT stocks
+    zt_stocks: list[StockZTDetail] = []
+    for _, row in zt_df.iterrows():
+        code = str(row.get("代码", "")).zfill(6)
+        name = str(row.get("名称", "")).strip()
+        pct_chg = round(_safe_float(row.get("涨跌幅")), 2)
+        close_price = _safe_float(row.get("最新价"))
+        turnover_amount = _safe_float(row.get("成交额"))
+        circ_mv = _safe_float(row.get("流通市值"))
+        total_mv = _safe_float(row.get("总市值"))
+        turnover_rate = round(_safe_float(row.get("换手率")), 2)
+        seal_amount = _safe_float(row.get("封板资金"))
+        first_seal = format_hhmmss(row.get("首次封板时间"))
+        last_seal = format_hhmmss(row.get("最后封板时间"))
+        break_count = _safe_int(row.get("炸板次数"))
+        zt_stats = str(row.get("涨停统计", "1/1")).strip()
+        boards = max(1, _safe_int(row.get("连板数"), 1))
+        industry = str(row.get("所属行业", "其他")).strip() or "其他"
+
+        # Pre-close estimation & intraday override
+        est_pre_close = round(close_price / (1.0 + pct_chg / 100.0), 4) if (100 + pct_chg) != 0 else close_price
+        intra_raw = intraday_map.get(code) or {}
+        raw_bars = intra_raw.get("bars") or []
+        pre_close = _safe_float(intra_raw.get("pre_close"), est_pre_close) or est_pre_close
+        intra_source = str(intra_raw.get("source") or "none")
+
+        bars: list[IntradayBar] = []
+        for b in raw_bars:
+            bars.append(
+                IntradayBar(
+                    time=str(b["time"]),
+                    open=float(b["open"]),
+                    close=float(b["close"]),
+                    high=float(b["high"]),
+                    low=float(b["low"]),
+                    volume=float(b["volume"]),
+                    amount=float(b["amount"]),
+                    avg_price=float(b.get("avg_price", b["close"])),
+                    pct_chg=float(b.get("pct_chg", 0.0)),
+                )
+            )
+
+        # Keep continuous trading bars (>= 09:25) for open/low computation
+        open_price = close_price
+        intraday_low_price = close_price
+        if bars:
+            bar_0925 = next((b for b in bars if b.time == "09:25" and b.close > 0), None)
+            cont_bars = [b for b in bars if b.time >= "09:30" and b.close > 0]
+            if bar_0925:
+                open_price = bar_0925.close
+            elif cont_bars:
+                open_price = cont_bars[0].open
+            else:
+                open_price = bars[0].open
+
+            low_candidates = [b.low for b in cont_bars if b.low > 0] or [b.low for b in bars if b.low > 0]
+            if open_price > 0:
+                low_candidates.append(open_price)
+            intraday_low_price = min(low_candidates) if low_candidates else close_price
+
+        open_pct = round((open_price - pre_close) / pre_close * 100.0, 2) if pre_close > 0 else pct_chg
+        intraday_low_pct = (
+            round((intraday_low_price - pre_close) / pre_close * 100.0, 2) if pre_close > 0 else pct_chg
+        )
+
+        # Clean concepts & main business
+        c_info = concepts_map.get(code) or {}
+        concepts = _filter_concepts(c_info.get("concepts") or [])
+        main_biz = str(c_info.get("main_business") or "").strip()
+
+        seal_to_mv = round(seal_amount / circ_mv * 100.0, 2) if circ_mv > 0 else 0.0
+        seal_to_amt = round(seal_amount / turnover_amount * 100.0, 2) if turnover_amount > 0 else 0.0
+
+        pattern = classify_seal_pattern(first_seal, break_count, open_pct, intraday_low_pct, pct_chg)
+        session = classify_seal_session(first_seal)
+
+        # Keep bars from 09:25 onward for clean plotting (drop 09:15-09:24 pre-auction ticks)
+        plot_bars = [b for b in bars if b.time >= "09:25"]
+
+        st = StockZTDetail(
+            code=code,
+            name=name,
+            market=code_to_market(code),
+            board_type=code_to_board_type(code),
+            pct_chg=pct_chg,
+            close_price=close_price,
+            pre_close=round(pre_close, 3),
+            limit_up_price=close_price,
+            turnover_amount=turnover_amount,
+            circulating_mv=circ_mv,
+            total_mv=total_mv,
+            turnover_rate=turnover_rate,
+            seal_amount=seal_amount,
+            seal_to_mv_pct=seal_to_mv,
+            seal_to_amount_pct=seal_to_amt,
+            first_seal_time=first_seal,
+            last_seal_time=last_seal,
+            break_count=break_count,
+            zt_stats=zt_stats,
+            zt_stats_label=format_zt_stats_label(zt_stats, boards),
+            consecutive_boards=boards,
+            industry=industry,
+            concepts=concepts,
+            main_business=main_biz,
+            open_price=round(open_price, 3),
+            open_pct=open_pct,
+            intraday_low_price=round(intraday_low_price, 3),
+            intraday_low_pct=intraday_low_pct,
+            seal_pattern=pattern,
+            seal_session=session,
+            intraday_source=intra_source,
+            intraday_bars=plot_bars,
+        )
+        st.process_summary = build_process_summary(st)
+        zt_stocks.append(st)
+
+    # Sort ZT stocks: consecutive boards desc, first seal time asc, seal amount desc
+    zt_stocks.sort(key=lambda s: (-s.consecutive_boards, s.first_seal_time, -s.seal_amount))
+    zt_codes = {s.code for s in zt_stocks}
+
+    # 2. Parse ZB stocks
+    zb_stocks: list[ZhaBanStock] = []
+    if not zb_df.empty:
+        for _, row in zb_df.iterrows():
+            zb_stocks.append(
+                ZhaBanStock(
+                    code=str(row.get("代码", "")).zfill(6),
+                    name=str(row.get("名称", "")).strip(),
+                    pct_chg=round(_safe_float(row.get("涨跌幅")), 2),
+                    close_price=_safe_float(row.get("最新价")),
+                    limit_up_price=_safe_float(row.get("涨停价")),
+                    turnover_amount=_safe_float(row.get("成交额")),
+                    turnover_rate=round(_safe_float(row.get("换手率")), 2),
+                    first_seal_time=format_hhmmss(row.get("首次封板时间")),
+                    break_count=_safe_int(row.get("炸板次数")),
+                    zt_stats=str(row.get("涨停统计", "")).strip(),
+                    amplitude=round(_safe_float(row.get("振幅")), 2),
+                    industry=str(row.get("所属行业", "其他")).strip() or "其他",
+                )
+            )
+    zb_stocks.sort(key=lambda s: -s.pct_chg)
+
+    # 3. Parse DT stocks
+    dt_stocks: list[DieTingStock] = []
+    if not dt_df.empty:
+        for _, row in dt_df.iterrows():
+            dt_stocks.append(
+                DieTingStock(
+                    code=str(row.get("代码", "")).zfill(6),
+                    name=str(row.get("名称", "")).strip(),
+                    pct_chg=round(_safe_float(row.get("涨跌幅")), 2),
+                    close_price=_safe_float(row.get("最新价")),
+                    turnover_amount=_safe_float(row.get("成交额")),
+                    turnover_rate=round(_safe_float(row.get("换手率")), 2),
+                    seal_amount=_safe_float(row.get("封单资金")),
+                    last_seal_time=format_hhmmss(row.get("最后封板时间")),
+                    consecutive_dt=max(1, _safe_int(row.get("连续跌停"), 1)),
+                    open_count=_safe_int(row.get("开板次数")),
+                    industry=str(row.get("所属行业", "其他")).strip() or "其他",
+                )
+            )
+    dt_stocks.sort(key=lambda s: (-s.consecutive_dt, -s.seal_amount))
+
+    # 4. Parse Previous ZT stocks
+    prev_zt_stocks: list[PreviousZTStock] = []
+    if not prev_zt_df.empty:
+        for _, row in prev_zt_df.iterrows():
+            c = str(row.get("代码", "")).zfill(6)
+            prev_zt_stocks.append(
+                PreviousZTStock(
+                    code=c,
+                    name=str(row.get("名称", "")).strip(),
+                    pct_chg=round(_safe_float(row.get("涨跌幅")), 2),
+                    close_price=_safe_float(row.get("最新价")),
+                    turnover_amount=_safe_float(row.get("成交额")),
+                    turnover_rate=round(_safe_float(row.get("换手率")), 2),
+                    yesterday_seal_time=format_hhmmss(row.get("昨日封板时间")),
+                    yesterday_boards=max(1, _safe_int(row.get("昨日连板数"), 1)),
+                    zt_stats=str(row.get("涨停统计", "")).strip(),
+                    industry=str(row.get("所属行业", "其他")).strip() or "其他",
+                    promoted_today=c in zt_codes,
+                )
+            )
+    prev_zt_stocks.sort(key=lambda s: (-s.yesterday_boards, -s.pct_chg))
+
+    # 5. Theme clustering & distributions
+    theme_clusters = assign_primary_themes(zt_stocks)
+    industry_counts = Counter(s.industry for s in zt_stocks).most_common()
+    pattern_counts = Counter(s.seal_pattern for s in zt_stocks).most_common()
+    session_order = [
+        "集合竞价(09:25)",
+        "早盘前30分(09:30-10:00)",
+        "上午盘(10:00-11:30)",
+        "午后盘(13:00-14:30)",
+        "尾盘(14:30-15:00)",
+    ]
+    raw_sess = Counter(s.seal_session for s in zt_stocks)
+    session_counts = [(k, raw_sess.get(k, 0)) for k in session_order]
+    ladder = build_ladder(zt_stocks)
+
+    # 6. Market sentiment KPIs
+    zt_count = len(zt_stocks)
+    zb_count = len(zb_stocks)
+    dt_count = len(dt_stocks)
+    seal_rate = round(zt_count / (zt_count + zb_count) * 100.0, 2) if (zt_count + zb_count) > 0 else 0.0
+    max_boards = max((s.consecutive_boards for s in zt_stocks), default=0)
+    lianban_count = sum(1 for s in zt_stocks if s.consecutive_boards >= 2)
+    shouban_count = zt_count - lianban_count
+
+    prev_count = len(prev_zt_stocks)
+    prev_avg = round(sum(s.pct_chg for s in prev_zt_stocks) / prev_count, 2) if prev_count else 0.0
+    prev_red = round(sum(1 for s in prev_zt_stocks if s.pct_chg > 0) / prev_count * 100.0, 2) if prev_count else 0.0
+    promoted_all = sum(1 for s in prev_zt_stocks if s.promoted_today)
+    promo_rate = round(promoted_all / prev_count * 100.0, 2) if prev_count else 0.0
+
+    prev_lianban = [s for s in prev_zt_stocks if s.yesterday_boards >= 2]
+    lb_promo_rate = (
+        round(sum(1 for s in prev_lianban if s.promoted_today) / len(prev_lianban) * 100.0, 2)
+        if prev_lianban
+        else 0.0
+    )
+
+    sentiment = MarketSentiment(
+        trade_date=date_dash,
+        zt_count=zt_count,
+        zb_count=zb_count,
+        dt_count=dt_count,
+        seal_rate_pct=seal_rate,
+        max_consecutive_boards=max_boards,
+        lianban_count=lianban_count,
+        shouban_count=shouban_count,
+        prev_zt_count=prev_count,
+        prev_zt_avg_pct=prev_avg,
+        prev_zt_red_rate_pct=prev_red,
+        promotion_rate_pct=promo_rate,
+        lianban_promotion_rate_pct=lb_promo_rate,
+        total_zt_turnover=sum(s.turnover_amount for s in zt_stocks),
+        total_zt_seal=sum(s.seal_amount for s in zt_stocks),
+    )
+
+    return DailyResearchReport(
+        trade_date=date_dash,
+        generated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        sentiment=sentiment,
+        zt_stocks=zt_stocks,
+        zb_stocks=zb_stocks,
+        dt_stocks=dt_stocks,
+        prev_zt_stocks=prev_zt_stocks,
+        theme_clusters=theme_clusters,
+        industry_counts=industry_counts,
+        pattern_counts=pattern_counts,
+        session_counts=session_counts,
+        ladder=ladder,
+    )

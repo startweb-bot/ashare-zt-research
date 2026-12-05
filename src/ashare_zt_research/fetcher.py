@@ -1,0 +1,489 @@
+"""Data fetching layer with disk caching, gentle rate limiting, and multi-source fallbacks."""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import akshare as ak
+import pandas as pd
+import requests
+
+from .models import IntradayBar
+
+DEFAULT_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+    ),
+    "Referer": "https://quote.eastmoney.com/",
+}
+
+
+def code_to_market(code: str) -> str:
+    """Return SH / SZ / BJ for a 6-digit A-share code."""
+    c = str(code).zfill(6)
+    if c.startswith(("6", "9")):
+        if c.startswith("92"):
+            return "BJ"
+        return "SH"
+    if c.startswith(("0", "3", "2")):
+        return "SZ"
+    return "BJ"
+
+
+def code_to_board_type(code: str) -> str:
+    """Return board type: 主板 / 创业板 / 科创板 / 北交所."""
+    c = str(code).zfill(6)
+    if c.startswith("688") or c.startswith("689"):
+        return "科创板"
+    if c.startswith("300") or c.startswith("301"):
+        return "创业板"
+    if c.startswith(("4", "8", "92")):
+        return "北交所"
+    return "主板"
+
+
+def code_to_em_secid(code: str) -> str:
+    """Eastmoney secid: 1.xxxxxx for SH, 0.xxxxxx for SZ/BJ."""
+    c = str(code).zfill(6)
+    market = code_to_market(c)
+    prefix = "1" if market == "SH" else "0"
+    return f"{prefix}.{c}"
+
+
+def format_hhmmss(raw: Any) -> str:
+    """Convert Eastmoney '092500' or '92500' into '09:25:00'."""
+    s = re.sub(r"\D", "", str(raw or ""))
+    if not s:
+        return "--:--:--"
+    s = s.zfill(6)
+    return f"{s[0:2]}:{s[2:4]}:{s[4:6]}"
+
+
+class AShareFetcher:
+    """Fetches daily limit-up pools, concept tags, and intraday minute bars with local caching."""
+
+    def __init__(
+        self,
+        cache_dir: Path | str = "cache",
+        use_cache: bool = True,
+        max_workers: int = 4,
+        request_delay: float = 0.12,
+        timeout: int = 12,
+    ) -> None:
+        self.cache_dir = Path(cache_dir)
+        self.use_cache = use_cache
+        self.max_workers = max_workers
+        self.request_delay = request_delay
+        self.timeout = timeout
+        self._session = requests.Session()
+        self._session.headers.update(DEFAULT_HEADERS)
+
+    def _day_cache_dir(self, date_yyyymmdd: str) -> Path:
+        p = self.cache_dir / date_yyyymmdd
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def _read_json_cache(self, path: Path) -> Any | None:
+        if self.use_cache and path.exists():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                return None
+        return None
+
+    def _write_json_cache(self, path: Path, payload: Any) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def resolve_trade_date(self, date_str: str | None = None) -> str:
+        """Normalize date string to YYYYMMDD, or find the most recent trading day with ZT data."""
+        if date_str:
+            cleaned = re.sub(r"\D", "", date_str)
+            if len(cleaned) != 8:
+                raise ValueError(f"日期格式无效: {date_str}，请使用 YYYYMMDD 或 YYYY-MM-DD")
+            return cleaned
+
+        cur = datetime.now()
+        for offset in range(12):
+            candidate = (cur - timedelta(days=offset)).strftime("%Y%m%d")
+            # Skip weekends quickly
+            if (cur - timedelta(days=offset)).weekday() >= 5:
+                continue
+            df = self.fetch_zt_pool(candidate, allow_empty=True)
+            if not df.empty:
+                return candidate
+        raise RuntimeError("未能自动定位最近一个有效交易日，请通过 --date 显式指定日期。")
+
+    def _fetch_pool_with_cache(
+        self,
+        date_yyyymmdd: str,
+        cache_name: str,
+        fn: Any,
+        allow_empty: bool = False,
+    ) -> pd.DataFrame:
+        cache_path = self._day_cache_dir(date_yyyymmdd) / f"{cache_name}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None:
+            return pd.DataFrame(cached)
+
+        try:
+            df = fn(date=date_yyyymmdd)
+        except Exception as exc:
+            if allow_empty:
+                return pd.DataFrame()
+            print(f"[warn] 拉取 {cache_name} ({date_yyyymmdd}) 失败: {exc}")
+            return pd.DataFrame()
+
+        if df is None or df.empty:
+            return pd.DataFrame()
+
+        records = df.to_dict(orient="records")
+        self._write_json_cache(cache_path, records)
+        return df
+
+    def fetch_zt_pool(self, date_yyyymmdd: str, allow_empty: bool = False) -> pd.DataFrame:
+        return self._fetch_pool_with_cache(
+            date_yyyymmdd, "zt_pool", ak.stock_zt_pool_em, allow_empty=allow_empty
+        )
+
+    def fetch_zb_pool(self, date_yyyymmdd: str) -> pd.DataFrame:
+        return self._fetch_pool_with_cache(
+            date_yyyymmdd, "zb_pool", ak.stock_zt_pool_zbgc_em, allow_empty=True
+        )
+
+    def fetch_dt_pool(self, date_yyyymmdd: str) -> pd.DataFrame:
+        return self._fetch_pool_with_cache(
+            date_yyyymmdd, "dt_pool", ak.stock_zt_pool_dtgc_em, allow_empty=True
+        )
+
+    def fetch_prev_zt_pool(self, date_yyyymmdd: str) -> pd.DataFrame:
+        return self._fetch_pool_with_cache(
+            date_yyyymmdd, "prev_zt_pool", ak.stock_zt_pool_previous_em, allow_empty=True
+        )
+
+    def fetch_stock_concepts(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch precise concept tags & main business description from Eastmoney F10."""
+        c = str(code).zfill(6)
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "concepts" / f"{c}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None:
+            return cached
+
+        market = code_to_market(c)
+        em_code = f"{market}{c}"
+        url = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
+        result: dict[str, Any] = {"code": c, "concepts": [], "all_boards": [], "main_business": ""}
+
+        for attempt in range(2):
+            try:
+                if self.request_delay > 0:
+                    time.sleep(self.request_delay)
+                r = self._session.get(url, params={"code": em_code}, timeout=self.timeout)
+                r.raise_for_status()
+                data = r.json()
+                ssbk = data.get("ssbk") or []
+                precise_concepts: list[str] = []
+                all_boards: list[str] = []
+                for item in ssbk:
+                    name = str(item.get("BOARD_NAME") or "").strip()
+                    if not name:
+                        continue
+                    all_boards.append(name)
+                    if str(item.get("IS_PRECISE")) == "1":
+                        precise_concepts.append(name)
+
+                main_biz = ""
+                for item in data.get("hxtc") or []:
+                    if item.get("KEY_CLASSIF") == "主营业务":
+                        kw = str(item.get("KEYWORD") or "").strip()
+                        content = str(item.get("MAINPOINT_CONTENT") or "").strip()
+                        main_biz = kw if kw and len(kw) >= 12 else content[:120]
+                        break
+                if not main_biz:
+                    for item in data.get("hxtc") or []:
+                        content = str(item.get("MAINPOINT_CONTENT") or "").strip()
+                        if content:
+                            main_biz = content[:120]
+                            break
+
+                result = {
+                    "code": c,
+                    "concepts": precise_concepts,
+                    "all_boards": all_boards,
+                    "main_business": main_biz,
+                }
+                self._write_json_cache(cache_path, result)
+                return result
+            except Exception:
+                if attempt == 0:
+                    time.sleep(0.5)
+        return result
+
+    def fetch_stock_intraday(
+        self, code: str, date_yyyymmdd: str, fallback_pre_close: float = 0.0
+    ) -> dict[str, Any]:
+        """Fetch 1-min (or 5-min fallback) intraday bars for one stock on date_yyyymmdd."""
+        c = str(code).zfill(6)
+        date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "intraday" / f"{c}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None:
+            return cached
+
+        # 1. Primary: Eastmoney trends2 (supports last 5 trading days, includes 09:15-09:25 auction)
+        res = self._fetch_intraday_eastmoney(c, date_dash)
+        if res and res.get("bars"):
+            self._write_json_cache(cache_path, res)
+            return res
+
+        # 2. Fallback 1: Tencent 1-min minute query (latest trading day)
+        res = self._fetch_intraday_tencent(c, date_yyyymmdd, fallback_pre_close)
+        if res and res.get("bars"):
+            self._write_json_cache(cache_path, res)
+            return res
+
+        # 3. Fallback 2: Sina 5-min K-line (covers ~60+ recent trading days)
+        res = self._fetch_intraday_sina_5m(c, date_dash, fallback_pre_close)
+        if res and res.get("bars"):
+            self._write_json_cache(cache_path, res)
+            return res
+
+        empty = {"code": c, "source": "none", "pre_close": fallback_pre_close, "bars": []}
+        return empty
+
+    def _fetch_intraday_eastmoney(self, code: str, date_dash: str) -> dict[str, Any] | None:
+        url = "https://push2his.eastmoney.com/api/qt/stock/trends2/get"
+        params = {
+            "fields1": "f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13",
+            "fields2": "f51,f52,f53,f54,f55,f56,f57,f58",
+            "ndays": "5",
+            "iscr": "1",
+            "secid": code_to_em_secid(code),
+        }
+        for attempt in range(2):
+            try:
+                if self.request_delay > 0:
+                    time.sleep(self.request_delay)
+                r = self._session.get(url, params=params, timeout=self.timeout)
+                r.raise_for_status()
+                payload = r.json().get("data") or {}
+                trends = payload.get("trends") or []
+                if not trends:
+                    return None
+
+                # Find target day's bars and exact previous day's close if available
+                day_rows: list[list[str]] = []
+                prev_day_last_close: float | None = None
+                for line in trends:
+                    parts = line.split(",")
+                    if len(parts) < 8:
+                        continue
+                    dt = parts[0]
+                    d = dt[:10]
+                    if d < date_dash:
+                        prev_day_last_close = float(parts[2])
+                    elif d == date_dash:
+                        day_rows.append(parts)
+
+                if not day_rows:
+                    return None
+
+                # Eastmoney's payload["preClose"] is the preClose of the earliest day in ndays=5!
+                # So if date_dash is not the earliest day, prev_day_last_close is the true pre_close.
+                pre_close = (
+                    prev_day_last_close
+                    if prev_day_last_close and prev_day_last_close > 0
+                    else float(payload.get("preClose") or 0.0)
+                )
+
+                bars: list[dict[str, Any]] = []
+                for parts in day_rows:
+                    hhmm = parts[0][11:16]
+                    o, cl, hi, lo = float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4])
+                    vol, amt, avg = float(parts[5]), float(parts[6]), float(parts[7])
+                    pct = round((cl - pre_close) / pre_close * 100, 2) if pre_close > 0 else 0.0
+                    bars.append(
+                        IntradayBar(
+                            time=hhmm,
+                            open=o,
+                            close=cl,
+                            high=hi,
+                            low=lo,
+                            volume=vol,
+                            amount=amt,
+                            avg_price=avg,
+                            pct_chg=pct,
+                        ).to_dict()
+                    )
+
+                return {
+                    "code": code,
+                    "source": "eastmoney_1m",
+                    "pre_close": round(pre_close, 4),
+                    "bars": bars,
+                }
+            except Exception:
+                if attempt == 0:
+                    time.sleep(0.6)
+        return None
+
+    def _fetch_intraday_tencent(
+        self, code: str, date_yyyymmdd: str, fallback_pre_close: float
+    ) -> dict[str, Any] | None:
+        market = code_to_market(code).lower()
+        symbol = f"{market}{code}"
+        url = "https://web.ifzq.gtimg.cn/appstock/app/minute/query"
+        try:
+            r = self._session.get(url, params={"code": symbol}, timeout=self.timeout)
+            r.raise_for_status()
+            d = (r.json().get("data") or {}).get(symbol) or {}
+            mdata = d.get("data") or {}
+            if str(mdata.get("date")) != date_yyyymmdd:
+                return None
+
+            qt = (d.get("qt") or {}).get(symbol) or []
+            pre_close = float(qt[4]) if len(qt) > 4 and qt[4] else fallback_pre_close
+            raw_rows = mdata.get("data") or []
+            if not raw_rows:
+                return None
+
+            bars: list[dict[str, Any]] = []
+            prev_cum_vol = 0.0
+            prev_cum_amt = 0.0
+            for row in raw_rows:
+                parts = row.split()
+                if len(parts) < 4:
+                    continue
+                t_raw = parts[0]
+                hhmm = f"{t_raw[:2]}:{t_raw[2:4]}"
+                price = float(parts[1])
+                cum_vol = float(parts[2])
+                cum_amt = float(parts[3])
+                vol = max(0.0, cum_vol - prev_cum_vol)
+                amt = max(0.0, cum_amt - prev_cum_amt)
+                prev_cum_vol = cum_vol
+                prev_cum_amt = cum_amt
+                avg = round(cum_amt / (cum_vol * 100), 3) if cum_vol > 0 else price
+                pct = round((price - pre_close) / pre_close * 100, 2) if pre_close > 0 else 0.0
+                bars.append(
+                    IntradayBar(
+                        time=hhmm,
+                        open=price,
+                        close=price,
+                        high=price,
+                        low=price,
+                        volume=vol,
+                        amount=amt,
+                        avg_price=avg,
+                        pct_chg=pct,
+                    ).to_dict()
+                )
+            return {
+                "code": code,
+                "source": "tencent_1m",
+                "pre_close": round(pre_close, 4),
+                "bars": bars,
+            }
+        except Exception:
+            return None
+
+    def _fetch_intraday_sina_5m(
+        self, code: str, date_dash: str, fallback_pre_close: float
+    ) -> dict[str, Any] | None:
+        market = code_to_market(code).lower()
+        symbol = f"{market}{code}"
+        url = "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
+        try:
+            r = self._session.get(
+                url,
+                params={"symbol": symbol, "scale": "5", "ma": "no", "datalen": "1000"},
+                timeout=self.timeout,
+            )
+            r.raise_for_status()
+            rows = r.json()
+            if not isinstance(rows, list):
+                return None
+
+            day_rows = []
+            prev_close = fallback_pre_close
+            for row in rows:
+                d = str(row.get("day", ""))[:10]
+                if d < date_dash:
+                    prev_close = float(row.get("close") or prev_close)
+                elif d == date_dash:
+                    day_rows.append(row)
+
+            if not day_rows:
+                return None
+
+            bars: list[dict[str, Any]] = []
+            cum_vol = 0.0
+            cum_amt = 0.0
+            for row in day_rows:
+                hhmm = str(row["day"])[11:16]
+                o, cl = float(row["open"]), float(row["close"])
+                hi, lo = float(row["high"]), float(row["low"])
+                vol = float(row.get("volume") or 0.0) / 100.0  # shares -> hands
+                amt = float(row.get("amount") or (cl * vol * 100))
+                cum_vol += vol
+                cum_amt += amt
+                avg = round(cum_amt / (cum_vol * 100), 3) if cum_vol > 0 else cl
+                pct = round((cl - prev_close) / prev_close * 100, 2) if prev_close > 0 else 0.0
+                bars.append(
+                    IntradayBar(
+                        time=hhmm,
+                        open=o,
+                        close=cl,
+                        high=hi,
+                        low=lo,
+                        volume=vol,
+                        amount=amt,
+                        avg_price=avg,
+                        pct_chg=pct,
+                    ).to_dict()
+                )
+            return {
+                "code": code,
+                "source": "sina_5m",
+                "pre_close": round(prev_close, 4),
+                "bars": bars,
+            }
+        except Exception:
+            return None
+
+    def fetch_batch_details(
+        self,
+        stocks: list[tuple[str, float]],
+        date_yyyymmdd: str,
+        fetch_intraday: bool = True,
+        fetch_concepts: bool = True,
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        """Concurrently fetch concepts and intraday bars for a list of (code, fallback_pre_close)."""
+        concepts_map: dict[str, dict[str, Any]] = {}
+        intraday_map: dict[str, dict[str, Any]] = {}
+
+        def _worker(item: tuple[str, float]) -> tuple[str, dict[str, Any], dict[str, Any]]:
+            code, pre_close = item
+            c_data = self.fetch_stock_concepts(code, date_yyyymmdd) if fetch_concepts else {}
+            i_data = (
+                self.fetch_stock_intraday(code, date_yyyymmdd, pre_close)
+                if fetch_intraday
+                else {"code": code, "source": "none", "pre_close": pre_close, "bars": []}
+            )
+            return code, c_data, i_data
+
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            futures = [pool.submit(_worker, item) for item in stocks]
+            for fut in as_completed(futures):
+                code, c_data, i_data = fut.result()
+                concepts_map[code] = c_data
+                intraday_map[code] = i_data
+
+        return concepts_map, intraday_map

@@ -1,0 +1,333 @@
+"""Styled multi-sheet Excel exporter for A-share daily limit-up research."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+
+from .analyzer import format_yuan
+from .models import DailyResearchReport
+
+# Styling palette (institutional financial report theme)
+NAVY_FILL = PatternFill("solid", fgColor="1E293B")
+SUBHEADER_FILL = PatternFill("solid", fgColor="334155")
+ZEBRA_FILL = PatternFill("solid", fgColor="F8FAFC")
+SECTION_FILL = PatternFill("solid", fgColor="E2E8F0")
+RED_BG = PatternFill("solid", fgColor="FEE2E2")
+AMBER_BG = PatternFill("solid", fgColor="FEF3C7")
+GREEN_BG = PatternFill("solid", fgColor="DCFCE7")
+
+HEADER_FONT = Font(name="PingFang SC", size=10, bold=True, color="FFFFFF")
+SECTION_FONT = Font(name="PingFang SC", size=11, bold=True, color="0F172A")
+BODY_FONT = Font(name="PingFang SC", size=10, color="1E293B")
+BOLD_FONT = Font(name="PingFang SC", size=10, bold=True, color="0F172A")
+RED_FONT = Font(name="PingFang SC", size=10, bold=True, color="DC2626")
+GREEN_FONT = Font(name="PingFang SC", size=10, bold=True, color="16A34A")
+AMBER_FONT = Font(name="PingFang SC", size=10, bold=True, color="B45309")
+
+THIN_BORDER = Border(
+    left=Side(style="thin", color="CBD5E1"),
+    right=Side(style="thin", color="CBD5E1"),
+    top=Side(style="thin", color="CBD5E1"),
+    bottom=Side(style="thin", color="CBD5E1"),
+)
+
+
+def _style_header_row(ws, row_idx: int, col_count: int) -> None:
+    ws.row_dimensions[row_idx].height = 24
+    for col in range(1, col_count + 1):
+        cell = ws.cell(row=row_idx, column=col)
+        cell.fill = NAVY_FILL
+        cell.font = HEADER_FONT
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = THIN_BORDER
+
+
+def _apply_table_widths(ws, widths: list[int]) -> None:
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(idx)].width = w
+
+
+def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
+    """Write a formatted multi-sheet Excel workbook."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    wb = Workbook()
+
+    # ------------------------------------------------------------------
+    # Sheet 1: 涨停明细与过程复盘 (Primary working sheet)
+    # ------------------------------------------------------------------
+    ws_zt = wb.active
+    ws_zt.title = "涨停明细与过程复盘"
+    headers = [
+        "序号",
+        "代码",
+        "名称",
+        "板块",
+        "连板数",
+        "涨停统计",
+        "主归属题材",
+        "所属行业",
+        "封板形态",
+        "封板时段",
+        "涨幅(%)",
+        "开盘涨幅(%)",
+        "盘中最低(%)",
+        "收盘价",
+        "首封时间",
+        "末封时间",
+        "炸板次数",
+        "封单额(亿)",
+        "封单/流值(%)",
+        "成交额(亿)",
+        "换手率(%)",
+        "流通市值(亿)",
+        "涨停过程文字复盘",
+        "精准概念标签",
+        "主营业务简介",
+    ]
+    ws_zt.append(headers)
+    _style_header_row(ws_zt, 1, len(headers))
+
+    for idx, st in enumerate(report.zt_stocks, start=1):
+        row = [
+            idx,
+            st.code,
+            st.name,
+            st.board_type,
+            st.consecutive_boards,
+            st.zt_stats_label,
+            st.primary_theme,
+            st.industry,
+            st.seal_pattern,
+            st.seal_session,
+            st.pct_chg,
+            st.open_pct,
+            st.intraday_low_pct,
+            st.close_price,
+            st.first_seal_time,
+            st.last_seal_time,
+            st.break_count,
+            round(st.seal_amount / 1e8, 2),
+            st.seal_to_mv_pct,
+            round(st.turnover_amount / 1e8, 2),
+            st.turnover_rate,
+            round(st.circulating_mv / 1e8, 2),
+            st.process_summary,
+            "、".join(st.concepts[:10]),
+            st.main_business,
+        ]
+        ws_zt.append(row)
+        r_idx = idx + 1
+        ws_zt.row_dimensions[r_idx].height = 34
+        is_zebra = idx % 2 == 0
+        for c_idx in range(1, len(headers) + 1):
+            cell = ws_zt.cell(row=r_idx, column=c_idx)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            if is_zebra:
+                cell.fill = ZEBRA_FILL
+            if c_idx in (23, 24, 25):
+                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+            elif c_idx in (3, 7, 8, 9, 10):
+                cell.alignment = Alignment(horizontal="left", vertical="center")
+            else:
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+
+        # Highlights
+        if st.consecutive_boards >= 2:
+            ws_zt.cell(row=r_idx, column=5).font = RED_FONT
+            ws_zt.cell(row=r_idx, column=5).fill = RED_BG
+            ws_zt.cell(row=r_idx, column=6).font = RED_FONT
+        if st.break_count >= 2:
+            ws_zt.cell(row=r_idx, column=17).font = AMBER_FONT
+            ws_zt.cell(row=r_idx, column=17).fill = AMBER_BG
+        if st.open_pct < 0:
+            ws_zt.cell(row=r_idx, column=12).font = GREEN_FONT
+        elif st.open_pct > 0:
+            ws_zt.cell(row=r_idx, column=12).font = RED_FONT
+        if st.intraday_low_pct < 0:
+            ws_zt.cell(row=r_idx, column=13).font = GREEN_FONT
+
+    ws_zt.freeze_panes = "D2"
+    ws_zt.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(report.zt_stocks) + 1}"
+    _apply_table_widths(
+        ws_zt,
+        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 11, 12, 11, 10, 12, 46, 36, 40],
+    )
+
+    # ------------------------------------------------------------------
+    # Sheet 2: 情绪与题材汇总
+    # ------------------------------------------------------------------
+    ws_sum = wb.create_sheet("情绪与题材汇总")
+    s = report.sentiment
+    ws_sum.append([f"A股涨停复盘调研汇总 — {report.trade_date}"])
+    ws_sum["A1"].font = Font(name="PingFang SC", size=14, bold=True, color="0F172A")
+    ws_sum.merge_cells("A1:G1")
+    ws_sum.row_dimensions[1].height = 28
+
+    ws_sum.append(["市场核心情绪指标", "数值", "说明"])
+    _style_header_row(ws_sum, 2, 3)
+    kpis = [
+        ("涨停家数（非ST）", s.zt_count, f"其中连板 {s.lianban_count} 只，首板 {s.shouban_count} 只"),
+        ("炸板家数", s.zb_count, f"全天封板率 {s.seal_rate_pct:.1f}%"),
+        ("跌停家数", s.dt_count, "市场亏钱效应对照"),
+        ("最高连板高度", f"{s.max_consecutive_boards}连板", "当前短线空间标尺"),
+        ("昨日涨停今日均涨幅", f"{s.prev_zt_avg_pct:+.2f}%", f"昨日涨停红盘率 {s.prev_zt_red_rate_pct:.1f}%（样本 {s.prev_zt_count} 只）"),
+        ("整体晋级率 / 连板晋级率", f"{s.promotion_rate_pct:.1f}% / {s.lianban_promotion_rate_pct:.1f}%", "昨日涨停今日继续封板比例"),
+        ("涨停股合计成交 / 封单", f"{format_yuan(s.total_zt_turnover)} / {format_yuan(s.total_zt_seal)}", "涨停梯队总吸金规模"),
+    ]
+    for k, v, note in kpis:
+        ws_sum.append([k, v, note])
+        r_i = ws_sum.max_row
+        ws_sum.row_dimensions[r_i].height = 22
+        for c_i in range(1, 4):
+            cell = ws_sum.cell(row=r_i, column=c_i)
+            cell.font = BOLD_FONT if c_i == 2 else BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(horizontal="left" if c_i != 2 else "center", vertical="center")
+
+    ws_sum.append([])
+    ws_sum.append(["一、题材主线归类统计"])
+    sec_row = ws_sum.max_row
+    ws_sum.cell(row=sec_row, column=1).font = SECTION_FONT
+    ws_sum.append(["主归属题材", "涨停家数", "最高连板", "最早首封", "合计封单", "合计成交额", "核心涨停股"])
+    _style_header_row(ws_sum, ws_sum.max_row, 7)
+    for cl in report.theme_clusters:
+        names = "、".join(
+            f"{x.name}({x.zt_stats_label})" if x.consecutive_boards >= 2 else x.name
+            for x in cl.stocks
+        )
+        ws_sum.append(
+            [
+                cl.theme,
+                cl.count,
+                f"{cl.max_boards}连板" if cl.max_boards >= 2 else "首板",
+                cl.earliest_seal_time,
+                format_yuan(cl.total_seal_amount),
+                format_yuan(cl.total_turnover_amount),
+                names,
+            ]
+        )
+        r_i = ws_sum.max_row
+        ws_sum.row_dimensions[r_i].height = 26
+        for c_i in range(1, 8):
+            cell = ws_sum.cell(row=r_i, column=c_i)
+            cell.font = BOLD_FONT if c_i == 1 else BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (1, 7) else "center",
+                vertical="center",
+                wrap_text=(c_i == 7),
+            )
+
+    ws_sum.append([])
+    ws_sum.append(["二、封板形态与封板时段分布"])
+    ws_sum.cell(row=ws_sum.max_row, column=1).font = SECTION_FONT
+    ws_sum.append(["封板形态", "家数", "占比(%)", "", "封板时段", "家数", "占比(%)"])
+    _style_header_row(ws_sum, ws_sum.max_row, 7)
+    max_rows = max(len(report.pattern_counts), len(report.session_counts))
+    total_zt = max(1, s.zt_count)
+    for i in range(max_rows):
+        p_name, p_cnt = report.pattern_counts[i] if i < len(report.pattern_counts) else ("", "")
+        p_pct = round(p_cnt / total_zt * 100, 1) if isinstance(p_cnt, int) else ""
+        s_name, s_cnt = report.session_counts[i] if i < len(report.session_counts) else ("", "")
+        s_pct = round(s_cnt / total_zt * 100, 1) if isinstance(s_cnt, int) else ""
+        ws_sum.append([p_name, p_cnt, p_pct, "", s_name, s_cnt, s_pct])
+        r_i = ws_sum.max_row
+        for c_i in range(1, 8):
+            cell = ws_sum.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            if c_i != 4:
+                cell.border = THIN_BORDER
+            cell.alignment = Alignment(horizontal="center" if c_i in (2, 3, 6, 7) else "left", vertical="center")
+
+    _apply_table_widths(ws_sum, [24, 14, 14, 12, 24, 14, 52])
+
+    # ------------------------------------------------------------------
+    # Sheet 3: 炸板股池
+    # ------------------------------------------------------------------
+    ws_zb = wb.create_sheet("炸板股池")
+    zb_headers = [
+        "序号", "代码", "名称", "所属行业", "收盘涨幅(%)", "最新价", "涨停价",
+        "首封时间", "炸板次数", "涨停统计", "振幅(%)", "成交额(亿)", "换手率(%)",
+    ]
+    ws_zb.append(zb_headers)
+    _style_header_row(ws_zb, 1, len(zb_headers))
+    for i, z in enumerate(report.zb_stocks, start=1):
+        ws_zb.append([
+            i, z.code, z.name, z.industry, z.pct_chg, z.close_price, z.limit_up_price,
+            z.first_seal_time, z.break_count, z.zt_stats, z.amplitude,
+            round(z.turnover_amount / 1e8, 2), z.turnover_rate,
+        ])
+        r_i = i + 1
+        for c_i in range(1, len(zb_headers) + 1):
+            cell = ws_zb.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws_zb.cell(row=r_i, column=5).font = RED_FONT if z.pct_chg >= 0 else GREEN_FONT
+    ws_zb.freeze_panes = "D2"
+    _apply_table_widths(ws_zb, [6, 10, 12, 14, 12, 10, 10, 12, 10, 11, 10, 12, 11])
+
+    # ------------------------------------------------------------------
+    # Sheet 4: 跌停股池
+    # ------------------------------------------------------------------
+    ws_dt = wb.create_sheet("跌停股池")
+    dt_headers = [
+        "序号", "代码", "名称", "所属行业", "跌幅(%)", "最新价", "连跌停数",
+        "开板次数", "末封时间", "封单额(万)", "成交额(亿)", "换手率(%)",
+    ]
+    ws_dt.append(dt_headers)
+    _style_header_row(ws_dt, 1, len(dt_headers))
+    for i, d in enumerate(report.dt_stocks, start=1):
+        ws_dt.append([
+            i, d.code, d.name, d.industry, d.pct_chg, d.close_price, d.consecutive_dt,
+            d.open_count, d.last_seal_time, round(d.seal_amount / 1e4, 1),
+            round(d.turnover_amount / 1e8, 2), d.turnover_rate,
+        ])
+        r_i = i + 1
+        for c_i in range(1, len(dt_headers) + 1):
+            cell = ws_dt.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws_dt.cell(row=r_i, column=5).font = GREEN_FONT
+    ws_dt.freeze_panes = "D2"
+    _apply_table_widths(ws_dt, [6, 10, 12, 14, 10, 10, 10, 10, 12, 13, 12, 11])
+
+    # ------------------------------------------------------------------
+    # Sheet 5: 昨日涨停今日表现
+    # ------------------------------------------------------------------
+    ws_prev = wb.create_sheet("昨日涨停今日表现")
+    prev_headers = [
+        "序号", "代码", "名称", "所属行业", "昨日连板", "昨日封板时间", "今日涨幅(%)",
+        "今日是否晋级", "最新价", "成交额(亿)", "换手率(%)", "涨停统计",
+    ]
+    ws_prev.append(prev_headers)
+    _style_header_row(ws_prev, 1, len(prev_headers))
+    for i, p in enumerate(report.prev_zt_stocks, start=1):
+        ws_prev.append([
+            i, p.code, p.name, p.industry, p.yesterday_boards, p.yesterday_seal_time,
+            p.pct_chg, "是" if p.promoted_today else "否", p.close_price,
+            round(p.turnover_amount / 1e8, 2), p.turnover_rate, p.zt_stats,
+        ])
+        r_i = i + 1
+        for c_i in range(1, len(prev_headers) + 1):
+            cell = ws_prev.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws_prev.cell(row=r_i, column=7).font = RED_FONT if p.pct_chg > 0 else GREEN_FONT
+        if p.promoted_today:
+            ws_prev.cell(row=r_i, column=8).font = RED_FONT
+            ws_prev.cell(row=r_i, column=8).fill = RED_BG
+    ws_prev.freeze_panes = "D2"
+    _apply_table_widths(ws_prev, [6, 10, 12, 14, 10, 14, 12, 13, 10, 12, 11, 11])
+
+    wb.save(out)
+    return out

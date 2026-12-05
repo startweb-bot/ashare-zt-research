@@ -1,0 +1,936 @@
+"""Self-contained interactive HTML daily research report generator (zero external CDN deps)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from jinja2 import Template
+
+from .analyzer import format_yuan
+from .models import DailyResearchReport
+
+HTML_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>A股涨停深度复盘报告 — {{ trade_date }}</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --text-muted: #64748b;
+    --up: #dc2626;
+    --up-soft: #fee2e2;
+    --down: #16a34a;
+    --down-soft: #dcfce7;
+    --amber: #d97706;
+    --amber-soft: #fef3c7;
+    --blue: #2563eb;
+    --blue-soft: #dbeafe;
+    --purple: #7c3aed;
+    --purple-soft: #ede9fe;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 14px rgba(15, 23, 42, 0.04);
+  }
+  [data-theme="dark"] {
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-2: #1e293b;
+    --border: #273449;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --up: #f87171;
+    --up-soft: rgba(239, 68, 68, 0.18);
+    --down: #4ade80;
+    --down-soft: rgba(34, 197, 94, 0.16);
+    --amber: #fbbf24;
+    --amber-soft: rgba(245, 158, 11, 0.18);
+    --blue: #60a5fa;
+    --blue-soft: rgba(59, 130, 246, 0.18);
+    --purple: #a78bfa;
+    --purple-soft: rgba(139, 92, 246, 0.2);
+    --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    font-size: 13.5px;
+  }
+  .container { max-width: 1440px; margin: 0 auto; padding: 18px 22px 48px; }
+
+  /* Header */
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+  }
+  .title-wrap h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+  .title-wrap .sub { color: var(--text-muted); font-size: 12.5px; margin-top: 2px; }
+  .topbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .tab-bar {
+    display: inline-flex; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 3px; gap: 2px;
+  }
+  .tab-btn {
+    border: none; background: transparent; color: var(--text-muted); padding: 6px 13px;
+    border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 500; transition: all .15s;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { background: var(--blue); color: #fff; }
+  .theme-toggle {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    padding: 7px 12px; border-radius: 9px; cursor: pointer; font-size: 12.5px;
+  }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px; margin-bottom: 18px;
+  }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 13px 15px; box-shadow: var(--shadow);
+  }
+  .kpi-label { font-size: 12px; color: var(--text-muted); margin-bottom: 5px; }
+  .kpi-val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
+  .c-up { color: var(--up); }
+  .c-down { color: var(--down); }
+  .c-amber { color: var(--amber); }
+  .c-blue { color: var(--blue); }
+
+  /* Panels */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+  @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 16px;
+  }
+  .panel-title {
+    font-size: 15px; font-weight: 700; margin: 0 0 12px; display: flex;
+    align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .panel-title small { font-weight: 400; font-size: 12px; color: var(--text-muted); }
+
+  /* Bar Chart rows */
+  .bar-row { display: grid; grid-template-columns: 145px 1fr 64px; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .bar-label { font-size: 12.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-track { height: 12px; background: var(--surface-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; border-radius: 99px; transition: width .3s; }
+  .bar-num { text-align: right; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+  /* Ladder */
+  .ladder-row {
+    display: flex; align-items: flex-start; gap: 12px; padding: 10px 0;
+    border-bottom: 1px dashed var(--border);
+  }
+  .ladder-row:last-child { border-bottom: none; }
+  .ladder-badge {
+    min-width: 112px; padding: 5px 10px; border-radius: 8px; font-weight: 700;
+    font-size: 12.5px; text-align: center; background: var(--up-soft); color: var(--up);
+    flex-shrink: 0;
+  }
+  .ladder-badge.secondary { background: var(--amber-soft); color: var(--amber); }
+  .ladder-badge.neutral { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+  .chip-list { display: flex; flex-wrap: wrap; gap: 7px; }
+  .stock-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2);
+    cursor: pointer; font-size: 12.5px; transition: all .15s;
+  }
+  .stock-chip:hover { border-color: var(--blue); transform: translateY(-1px); background: var(--blue-soft); }
+  .stock-chip .nm { font-weight: 600; }
+  .stock-chip .meta { font-size: 11px; color: var(--text-muted); }
+
+  /* Theme cards */
+  .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(390px, 1fr)); gap: 13px; }
+  .theme-card {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; padding: 13px 14px;
+  }
+  .theme-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; }
+  .theme-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .pill {
+    display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 600;
+  }
+  .pill-up { background: var(--up-soft); color: var(--up); }
+  .pill-blue { background: var(--blue-soft); color: var(--blue); }
+  .pill-amber { background: var(--amber-soft); color: var(--amber); }
+  .pill-purple { background: var(--purple-soft); color: var(--purple); }
+  .pill-gray { background: var(--surface); color: var(--text-muted); border: 1px solid var(--border); }
+  .theme-stats { font-size: 11.5px; color: var(--text-muted); margin-bottom: 9px; display: flex; gap: 12px; flex-wrap: wrap; }
+
+  /* Filters & Table */
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 9px; margin-bottom: 12px; align-items: center; }
+  .filter-bar input, .filter-bar select {
+    padding: 7px 11px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font-size: 13px; outline: none;
+  }
+  .filter-bar input { min-width: 240px; flex: 1; }
+  .filter-bar input:focus, .filter-bar select:focus { border-color: var(--blue); }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+  th {
+    background: var(--surface-2); font-weight: 600; color: var(--text-muted);
+    white-space: nowrap; position: sticky; top: 0; user-select: none;
+  }
+  th.sortable { cursor: pointer; }
+  th.sortable:hover { color: var(--text); }
+  tbody tr { cursor: pointer; transition: background .12s; }
+  tbody tr:hover { background: var(--blue-soft); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .center { text-align: center; white-space: nowrap; }
+  .proc-cell { max-width: 340px; min-width: 220px; font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+  .spark-cell { width: 112px; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.62); z-index: 999;
+    display: none; align-items: center; justify-content: center; padding: 18px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    width: 100%; max-width: 920px; max-height: 92vh; overflow-y: auto;
+    padding: 20px 22px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  }
+  .modal-header {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+  }
+  .modal-close {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    width: 32px; height: 32px; border-radius: 8px; cursor: pointer; font-size: 17px;
+  }
+  .detail-kpis {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+    gap: 9px; margin-bottom: 14px;
+  }
+  .dk-box {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;
+  }
+  .dk-box .l { font-size: 11px; color: var(--text-muted); }
+  .dk-box .v { font-size: 15px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .chart-box {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px; margin-bottom: 14px; position: relative;
+  }
+  .chart-tooltip {
+    position: absolute; pointer-events: none; background: rgba(15, 23, 42, 0.92); color: #fff;
+    padding: 6px 9px; border-radius: 7px; font-size: 11.5px; display: none; z-index: 10;
+    white-space: nowrap;
+  }
+  .summary-box {
+    background: var(--blue-soft); border-left: 4px solid var(--blue); border-radius: 8px;
+    padding: 10px 13px; margin-bottom: 12px; font-size: 13px;
+  }
+  .concept-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .concept-tag {
+    padding: 3px 8px; border-radius: 6px; font-size: 11.5px; background: var(--surface-2);
+    border: 1px solid var(--border); cursor: pointer;
+  }
+  .concept-tag:hover { border-color: var(--blue); color: var(--blue); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div class="title-wrap">
+      <h1>A股每日涨停深度复盘报告 <span class="c-up">{{ trade_date }}</span></h1>
+      <div class="sub">生成时间：{{ generated_at }} ｜ 点击任意涨停股可查看 1 分钟分时涨停过程与核心概念</div>
+    </div>
+    <div class="topbar-actions">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="overview">总览与题材主线</button>
+        <button class="tab-btn" data-tab="zt-table">涨停明细与过程 ({{ sentiment.zt_count }})</button>
+        <button class="tab-btn" data-tab="zb-table">炸板池 ({{ sentiment.zb_count }})</button>
+        <button class="tab-btn" data-tab="dt-table">跌停池 ({{ sentiment.dt_count }})</button>
+        <button class="tab-btn" data-tab="prev-table">昨日涨停溢价 ({{ sentiment.prev_zt_count }})</button>
+      </div>
+      <button class="theme-toggle" id="themeBtn">切换深色模式</button>
+    </div>
+  </div>
+
+  <!-- KPI Strip -->
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">涨停家数（非ST）</div>
+      <div class="kpi-val c-up">{{ sentiment.zt_count }}</div>
+      <div class="kpi-sub">连板 {{ sentiment.lianban_count }} 只 ｜ 首板 {{ sentiment.shouban_count }} 只</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">炸板数 / 封板率</div>
+      <div class="kpi-val {{ 'c-up' if sentiment.seal_rate_pct >= 65 else ('c-amber' if sentiment.seal_rate_pct >= 50 else 'c-down') }}">{{ sentiment.seal_rate_pct }}%</div>
+      <div class="kpi-sub">炸板 {{ sentiment.zb_count }} 只 ｜ 触板总计 {{ sentiment.zt_count + sentiment.zb_count }} 只</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">跌停家数</div>
+      <div class="kpi-val {{ 'c-down' if sentiment.dt_count >= 20 else '' }}">{{ sentiment.dt_count }}</div>
+      <div class="kpi-sub">涨跌停比 {{ "%.2f"|format(sentiment.zt_count / (sentiment.dt_count if sentiment.dt_count else 1)) }}</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">最高连板高度</div>
+      <div class="kpi-val c-up">{{ sentiment.max_consecutive_boards }}连板</div>
+      <div class="kpi-sub">连板晋级率 {{ sentiment.lianban_promotion_rate_pct }}%</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">昨日涨停今日均涨幅</div>
+      <div class="kpi-val {{ 'c-up' if sentiment.prev_zt_avg_pct >= 0 else 'c-down' }}">{{ "%+.2f"|format(sentiment.prev_zt_avg_pct) }}%</div>
+      <div class="kpi-sub">红盘率 {{ sentiment.prev_zt_red_rate_pct }}% ｜ 整体晋级率 {{ sentiment.promotion_rate_pct }}%</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">涨停总封单 / 总成交</div>
+      <div class="kpi-val c-blue">{{ total_seal_str }}</div>
+      <div class="kpi-sub">涨停池成交额合计 {{ total_turnover_str }}</div>
+    </div>
+  </div>
+
+  <!-- TAB 1: Overview -->
+  <section id="tab-overview">
+    <div class="grid-2">
+      <div class="panel" style="margin-bottom:0">
+        <div class="panel-title">首封时间分布 <small>观察资金进攻节奏</small></div>
+        <div id="sessionChart"></div>
+      </div>
+      <div class="panel" style="margin-bottom:0">
+        <div class="panel-title">封板形态分布 <small>一字/T字/秒板/分歧/烂板/午后</small></div>
+        <div id="patternChart"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">连板梯队与人气高标 <small>点击个股查看 1 分钟分时涨停过程</small></div>
+      <div id="ladderBox"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">核心题材主线归类 <small>按精准概念加权聚类，共 {{ theme_count }} 组</small></div>
+      <div class="theme-grid" id="themeGrid"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">所属行业分布（Top 12）<small>东方财富行业分类</small></div>
+      <div id="industryChart"></div>
+    </div>
+  </section>
+
+  <!-- TAB 2: ZT Table -->
+  <section id="tab-zt-table" class="hidden">
+    <div class="panel">
+      <div class="filter-bar">
+        <input type="text" id="searchInput" placeholder="搜索代码 / 名称 / 概念 / 行业 / 涨停过程..." />
+        <select id="themeFilter"><option value="">全部题材主线</option></select>
+        <select id="industryFilter"><option value="">全部行业</option></select>
+        <select id="patternFilter"><option value="">全部封板形态</option></select>
+        <select id="boardFilter">
+          <option value="">全部板数</option>
+          <option value="lianban">仅连板 (≥2板)</option>
+          <option value="shouban">仅首板 (1板)</option>
+        </select>
+        <span id="filterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
+      </div>
+      <div class="table-wrap">
+        <table id="ztTable">
+          <thead>
+            <tr>
+              <th class="center">股票</th>
+              <th class="center sortable" data-key="consecutive_boards">连板 / 统计 ↕</th>
+              <th>主归属题材 / 行业</th>
+              <th class="center">封板形态</th>
+              <th class="center">1分钟分时</th>
+              <th class="num sortable" data-key="open_pct">开盘% ↕</th>
+              <th class="num sortable" data-key="intraday_low_pct">盘中最低% ↕</th>
+              <th class="center sortable" data-key="first_seal_time">首封 / 末封 ↕</th>
+              <th class="center sortable" data-key="break_count">炸板 ↕</th>
+              <th class="num sortable" data-key="seal_amount">封单 / 占流值 ↕</th>
+              <th class="num sortable" data-key="turnover_amount">成交 / 换手 ↕</th>
+              <th>涨停过程文字复盘</th>
+            </tr>
+          </thead>
+          <tbody id="ztTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: ZB Table -->
+  <section id="tab-zb-table" class="hidden">
+    <div class="panel">
+      <div class="panel-title">当日炸板股池（触及涨停但收盘未封住）<small>共 {{ sentiment.zb_count }} 只</small></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>代码 / 名称</th><th>行业</th><th class="num">收盘涨幅</th><th class="num">最新 / 涨停价</th>
+              <th class="center">首封时间</th><th class="center">炸板次数</th><th class="center">涨停统计</th>
+              <th class="num">振幅</th><th class="num">成交额</th><th class="num">换手率</th>
+            </tr>
+          </thead>
+          <tbody id="zbTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: DT Table -->
+  <section id="tab-dt-table" class="hidden">
+    <div class="panel">
+      <div class="panel-title">当日跌停股池 <small>共 {{ sentiment.dt_count }} 只</small></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>代码 / 名称</th><th>行业</th><th class="num">跌幅</th><th class="num">最新价</th>
+              <th class="center">连跌停</th><th class="center">开板次数</th><th class="center">末封时间</th>
+              <th class="num">封单资金</th><th class="num">成交额</th><th class="num">换手率</th>
+            </tr>
+          </thead>
+          <tbody id="dtTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: Previous ZT Table -->
+  <section id="tab-prev-table" class="hidden">
+    <div class="panel">
+      <div class="panel-title">昨日涨停股今日表现（短线接力溢价观察）<small>均涨幅 {{ "%+.2f"|format(sentiment.prev_zt_avg_pct) }}%，红盘率 {{ sentiment.prev_zt_red_rate_pct }}%</small></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>代码 / 名称</th><th>行业</th><th class="center">昨日连板</th><th class="center">昨日首封</th>
+              <th class="num">今日涨幅</th><th class="center">今日晋级</th><th class="num">成交额</th>
+              <th class="num">换手率</th><th class="center">涨停统计</th>
+            </tr>
+          </thead>
+          <tbody id="prevTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Stock Detail Modal -->
+<div class="modal-backdrop" id="detailModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 id="mTitle" style="margin:0;font-size:19px;"></h2>
+          <span id="mBadges"></span>
+        </div>
+        <div id="mSub" style="font-size:12.5px;color:var(--text-muted);margin-top:3px;"></div>
+      </div>
+      <button class="modal-close" id="modalCloseBtn">×</button>
+    </div>
+    <div class="summary-box" id="mSummary"></div>
+    <div class="detail-kpis" id="mKpis"></div>
+    <div class="chart-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;color:var(--text-muted);">
+        <span id="mChartTitle">当日 1 分钟分时涨停轨迹</span>
+        <span>红线：分时价 ｜ 橙线：均价 ｜ 红虚线：涨停价 ｜ 灰虚线：昨收</span>
+      </div>
+      <div id="mChartSvgWrap" style="position:relative;"></div>
+      <div class="chart-tooltip" id="chartTooltip"></div>
+    </div>
+    <div style="margin-bottom:10px;">
+      <div style="font-size:12px;color:var(--text-muted);font-weight:600;">精准概念标签（点击可在明细表中按该概念筛选）</div>
+      <div class="concept-tags" id="mConcepts"></div>
+    </div>
+    <div>
+      <div style="font-size:12px;color:var(--text-muted);font-weight:600;">主营业务简介</div>
+      <div id="mBiz" style="font-size:12.5px;margin-top:4px;color:var(--text);"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const REPORT_DATA = {{ payload_json }};
+
+const fmtYuan = (v) => {
+  if (Math.abs(v) >= 1e8) return (v / 1e8).toFixed(2) + "亿";
+  if (Math.abs(v) >= 1e4) return Math.round(v / 1e4) + "万";
+  return Math.round(v) + "元";
+};
+const fmtPct = (v) => (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+// Stock lookup map
+const stockByCode = {};
+REPORT_DATA.zt_stocks.forEach(s => { stockByCode[s.code] = s; });
+
+// Theme Toggle
+const themeBtn = document.getElementById("themeBtn");
+themeBtn.addEventListener("click", () => {
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+  themeBtn.textContent = isDark ? "切换深色模式" : "切换浅色模式";
+});
+
+// Tab switching
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const target = btn.dataset.tab;
+    ["overview", "zt-table", "zb-table", "dt-table", "prev-table"].forEach(id => {
+      document.getElementById("tab-" + id).classList.toggle("hidden", id !== target);
+    });
+  });
+});
+
+// Helper: Horizontal Bar Chart
+function renderBarList(elId, items, color) {
+  const wrap = document.getElementById(elId);
+  const maxVal = Math.max(1, ...items.map(x => x[1]));
+  const total = Math.max(1, REPORT_DATA.zt_stocks.length);
+  wrap.innerHTML = items.map(([label, cnt]) => {
+    const w = Math.round((cnt / maxVal) * 100);
+    const pct = ((cnt / total) * 100).toFixed(1);
+    return `<div class="bar-row">
+      <div class="bar-label" title="${esc(label)}">${esc(label)}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${w}%;background:${color};"></div></div>
+      <div class="bar-num">${cnt}只 (${pct}%)</div>
+    </div>`;
+  }).join("");
+}
+
+renderBarList("sessionChart", REPORT_DATA.session_counts, "var(--up)");
+renderBarList("patternChart", REPORT_DATA.pattern_counts, "var(--blue)");
+renderBarList("industryChart", REPORT_DATA.industry_counts.slice(0, 12), "var(--purple)");
+
+// Render Ladder
+const ladderBox = document.getElementById("ladderBox");
+ladderBox.innerHTML = Object.entries(REPORT_DATA.ladder).map(([bucket, codes]) => {
+  const cls = bucket.includes("连板") ? "" : (bucket.includes("反包") ? "secondary" : "neutral");
+  const chips = codes.map(code => {
+    const s = stockByCode[code];
+    return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
+      <span class="nm">${esc(s.name)}</span>
+      <span class="meta">${esc(s.primary_theme)} · ${esc(s.first_seal_time.slice(0,5))} · ${esc(s.seal_pattern)}</span>
+    </div>`;
+  }).join("");
+  return `<div class="ladder-row">
+    <div class="ladder-badge ${cls}">${esc(bucket)} (${codes.length})</div>
+    <div class="chip-list">${chips}</div>
+  </div>`;
+}).join("");
+
+// Render Theme Clusters
+const themeGrid = document.getElementById("themeGrid");
+themeGrid.innerHTML = REPORT_DATA.theme_clusters.map(cl => {
+  const chips = cl.codes.map(code => {
+    const s = stockByCode[code];
+    const bTag = s.consecutive_boards >= 2
+      ? `<span class="pill pill-up">${esc(s.zt_stats_label)}</span>`
+      : (s.zt_stats_label !== "首板" ? `<span class="pill pill-amber">${esc(s.zt_stats_label)}</span>` : "");
+    return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
+      <span class="nm">${esc(s.name)}</span>${bTag}
+      <span class="meta">${esc(s.first_seal_time.slice(0,5))}</span>
+    </div>`;
+  }).join("");
+  return `<div class="theme-card">
+    <div class="theme-head">
+      <div class="theme-name">${esc(cl.theme)} <span class="pill pill-blue">${cl.count}只</span></div>
+      <span class="pill ${cl.max_boards >= 2 ? 'pill-up' : 'pill-gray'}">最高${cl.max_boards >= 2 ? cl.max_boards + '连板' : '首板'}</span>
+    </div>
+    <div class="theme-stats">
+      <span>最早首封 ${esc(cl.earliest_seal_time.slice(0,5))}</span>
+      <span>总封单 ${fmtYuan(cl.total_seal_amount)}</span>
+      <span>总成交 ${fmtYuan(cl.total_turnover_amount)}</span>
+    </div>
+    <div class="chip-list">${chips}</div>
+  </div>`;
+}).join("");
+
+// Inline mini sparkline SVG
+function buildSparkline(s) {
+  const bars = s.intraday_bars || [];
+  if (bars.length < 2) return `<span style="color:var(--text-muted);font-size:11px;">无分时</span>`;
+  const W = 104, H = 32, pad = 3;
+  const pcts = bars.map(b => b.pct_chg);
+  const minP = Math.min(-1, ...pcts);
+  const maxP = Math.max(s.pct_chg, ...pcts, 1);
+  const span = Math.max(0.5, maxP - minP);
+  const xAt = (i) => pad + (i / (bars.length - 1)) * (W - pad * 2);
+  const yAt = (p) => H - pad - ((p - minP) / span) * (H - pad * 2);
+  const pts = bars.map((b, i) => `${xAt(i).toFixed(1)},${yAt(b.pct_chg).toFixed(1)}`).join(" ");
+  const yZero = yAt(0).toFixed(1);
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    <line x1="${pad}" y1="${yZero}" x2="${W-pad}" y2="${yZero}" stroke="var(--border)" stroke-dasharray="2,2" stroke-width="1"/>
+    <polyline fill="none" stroke="var(--up)" stroke-width="1.5" points="${pts}"/>
+  </svg>`;
+}
+
+// Populate filters
+const fillSelect = (id, values) => {
+  const sel = document.getElementById(id);
+  values.forEach(v => {
+    const opt = document.createElement("option");
+    opt.value = v; opt.textContent = v; sel.appendChild(opt);
+  });
+};
+fillSelect("themeFilter", REPORT_DATA.theme_clusters.map(c => c.theme));
+fillSelect("industryFilter", REPORT_DATA.industry_counts.map(x => x[0]));
+fillSelect("patternFilter", REPORT_DATA.pattern_counts.map(x => x[0]));
+
+// Table filter + sort state
+let sortKey = "consecutive_boards";
+let sortAsc = false;
+
+function patternPill(p) {
+  if (p === "一字板" || p === "早盘秒板") return `<span class="pill pill-up">${esc(p)}</span>`;
+  if (p === "T字板" || p === "烂板回封" || p === "分歧回封") return `<span class="pill pill-amber">${esc(p)}</span>`;
+  if (p === "尾盘偷袭板") return `<span class="pill pill-purple">${esc(p)}</span>`;
+  return `<span class="pill pill-blue">${esc(p)}</span>`;
+}
+
+function renderZtTable() {
+  const q = document.getElementById("searchInput").value.trim().toLowerCase();
+  const tf = document.getElementById("themeFilter").value;
+  const indf = document.getElementById("industryFilter").value;
+  const pf = document.getElementById("patternFilter").value;
+  const bf = document.getElementById("boardFilter").value;
+
+  let rows = REPORT_DATA.zt_stocks.filter(s => {
+    if (tf && s.primary_theme !== tf) return false;
+    if (indf && s.industry !== indf) return false;
+    if (pf && s.seal_pattern !== pf) return false;
+    if (bf === "lianban" && s.consecutive_boards < 2) return false;
+    if (bf === "shouban" && s.consecutive_boards >= 2) return false;
+    if (q) {
+      const hay = [s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.process_summary, ...(s.concepts||[])].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  rows.sort((a, b) => {
+    let va = a[sortKey], vb = b[sortKey];
+    if (typeof va === "string") return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+    return sortAsc ? (va - vb) : (vb - va);
+  });
+
+  document.getElementById("filterCount").textContent = `显示 ${rows.length} / ${REPORT_DATA.zt_stocks.length} 只`;
+  document.getElementById("ztTbody").innerHTML = rows.map(s => `
+    <tr onclick="openStockModal('${s.code}')">
+      <td class="center">
+        <div style="font-weight:700;">${esc(s.name)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}</div>
+      </td>
+      <td class="center">
+        <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">+${s.pct_chg.toFixed(2)}%</div>
+      </td>
+      <td>
+        <div style="font-weight:600;">${esc(s.primary_theme)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.industry)}</div>
+      </td>
+      <td class="center">${patternPill(s.seal_pattern)}</td>
+      <td class="center spark-cell">${buildSparkline(s)}</td>
+      <td class="num ${s.open_pct >= 0 ? 'c-up' : 'c-down'}">${fmtPct(s.open_pct)}</td>
+      <td class="num ${s.intraday_low_pct >= 0 ? 'c-up' : 'c-down'}">${fmtPct(s.intraday_low_pct)}</td>
+      <td class="center">
+        <div style="font-weight:600;">${esc(s.first_seal_time)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">末 ${esc(s.last_seal_time)}</div>
+      </td>
+      <td class="center ${s.break_count >= 2 ? 'c-amber' : ''}" style="font-weight:${s.break_count ? 700 : 400};">${s.break_count}</td>
+      <td class="num">
+        <div style="font-weight:600;">${fmtYuan(s.seal_amount)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">占流 ${s.seal_to_mv_pct.toFixed(2)}%</div>
+      </td>
+      <td class="num">
+        <div>${fmtYuan(s.turnover_amount)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">换 ${s.turnover_rate.toFixed(1)}%</div>
+      </td>
+      <td class="proc-cell">${esc(s.process_summary)}</td>
+    </tr>
+  `).join("");
+}
+
+["searchInput", "themeFilter", "industryFilter", "patternFilter", "boardFilter"].forEach(id => {
+  document.getElementById(id).addEventListener("input", renderZtTable);
+  document.getElementById(id).addEventListener("change", renderZtTable);
+});
+document.querySelectorAll("#ztTable th.sortable").forEach(th => {
+  th.addEventListener("click", () => {
+    const k = th.dataset.key;
+    if (sortKey === k) sortAsc = !sortAsc;
+    else { sortKey = k; sortAsc = (k === "first_seal_time"); }
+    renderZtTable();
+  });
+});
+renderZtTable();
+
+// Render Secondary Tabs (ZB, DT, Prev ZT)
+document.getElementById("zbTbody").innerHTML = REPORT_DATA.zb_stocks.map(z => `
+  <tr style="cursor:default;">
+    <td><strong>${esc(z.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(z.code)}</span></td>
+    <td>${esc(z.industry)}</td>
+    <td class="num ${z.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(z.pct_chg)}</td>
+    <td class="num">${z.close_price.toFixed(2)} / ${z.limit_up_price.toFixed(2)}</td>
+    <td class="center">${esc(z.first_seal_time)}</td>
+    <td class="center c-amber" style="font-weight:700;">${z.break_count}</td>
+    <td class="center">${esc(z.zt_stats)}</td>
+    <td class="num">${z.amplitude.toFixed(2)}%</td>
+    <td class="num">${fmtYuan(z.turnover_amount)}</td>
+    <td class="num">${z.turnover_rate.toFixed(1)}%</td>
+  </tr>
+`).join("");
+
+document.getElementById("dtTbody").innerHTML = REPORT_DATA.dt_stocks.map(d => `
+  <tr style="cursor:default;">
+    <td><strong>${esc(d.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(d.code)}</span></td>
+    <td>${esc(d.industry)}</td>
+    <td class="num c-down" style="font-weight:600;">${fmtPct(d.pct_chg)}</td>
+    <td class="num">${d.close_price.toFixed(2)}</td>
+    <td class="center"><span class="pill ${d.consecutive_dt >= 2 ? 'pill-up' : 'pill-gray'}">${d.consecutive_dt}连跌停</span></td>
+    <td class="center">${d.open_count}</td>
+    <td class="center">${esc(d.last_seal_time)}</td>
+    <td class="num">${fmtYuan(d.seal_amount)}</td>
+    <td class="num">${fmtYuan(d.turnover_amount)}</td>
+    <td class="num">${d.turnover_rate.toFixed(1)}%</td>
+  </tr>
+`).join("");
+
+document.getElementById("prevTbody").innerHTML = REPORT_DATA.prev_zt_stocks.map(p => `
+  <tr style="cursor:default;">
+    <td><strong>${esc(p.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(p.code)}</span></td>
+    <td>${esc(p.industry)}</td>
+    <td class="center">${p.yesterday_boards}板</td>
+    <td class="center">${esc(p.yesterday_seal_time)}</td>
+    <td class="num ${p.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(p.pct_chg)}</td>
+    <td class="center">${p.promoted_today ? '<span class="pill pill-up">晋级成功</span>' : '<span class="pill pill-gray">断板</span>'}</td>
+    <td class="num">${fmtYuan(p.turnover_amount)}</td>
+    <td class="num">${p.turnover_rate.toFixed(1)}%</td>
+    <td class="center">${esc(p.zt_stats)}</td>
+  </tr>
+`).join("");
+
+// Modal & Interactive 1-Min SVG Chart
+const modal = document.getElementById("detailModal");
+document.getElementById("modalCloseBtn").addEventListener("click", () => modal.classList.remove("open"));
+modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") modal.classList.remove("open"); });
+
+function openStockModal(code) {
+  const s = stockByCode[code];
+  if (!s) return;
+  document.getElementById("mTitle").textContent = `${s.name}（${s.code}）`;
+  document.getElementById("mBadges").innerHTML = `
+    <span class="pill pill-up">${esc(s.zt_stats_label)}</span>
+    <span class="pill pill-blue">${esc(s.primary_theme)}</span>
+    ${patternPill(s.seal_pattern)}
+  `;
+  document.getElementById("mSub").textContent =
+    `${s.market} · ${s.board_type} ｜ 所属行业：${s.industry} ｜ 昨收 ${s.pre_close.toFixed(2)} → 收盘 ${s.close_price.toFixed(2)}（+${s.pct_chg.toFixed(2)}%）`;
+  document.getElementById("mSummary").innerHTML = `<strong>涨停过程复盘：</strong>${esc(s.process_summary)}`;
+
+  const kpis = [
+    ["开盘竞价", fmtPct(s.open_pct), s.open_pct >= 0 ? "c-up" : "c-down"],
+    ["盘中最低", fmtPct(s.intraday_low_pct), s.intraday_low_pct >= 0 ? "c-up" : "c-down"],
+    ["首次封板", s.first_seal_time, "c-up"],
+    ["最后封板", s.last_seal_time, ""],
+    ["炸板次数", s.break_count + " 次", s.break_count >= 2 ? "c-amber" : ""],
+    ["收盘封单", fmtYuan(s.seal_amount) + ` (${s.seal_to_mv_pct.toFixed(2)}%)`, "c-blue"],
+    ["全天成交", fmtYuan(s.turnover_amount) + ` (换${s.turnover_rate.toFixed(1)}%)`, ""],
+    ["流通市值", fmtYuan(s.circulating_mv), ""],
+  ];
+  document.getElementById("mKpis").innerHTML = kpis.map(([l, v, cls]) =>
+    `<div class="dk-box"><div class="l">${l}</div><div class="v ${cls}">${esc(v)}</div></div>`
+  ).join("");
+
+  document.getElementById("mChartTitle").textContent =
+    `当日分时涨停轨迹（数据源：${s.intraday_source || '无'}，共 ${(s.intraday_bars||[]).length} 个分钟节点）`;
+  renderDetailIntradayChart(s);
+
+  document.getElementById("mConcepts").innerHTML = (s.concepts && s.concepts.length)
+    ? s.concepts.map(c => `<span class="concept-tag" onclick="filterByConcept('${esc(c)}')">${esc(c)}</span>`).join("")
+    : `<span style="color:var(--text-muted);font-size:12px;">暂无概念标签</span>`;
+  document.getElementById("mBiz").textContent = s.main_business || "暂无主营业务简介";
+
+  modal.classList.add("open");
+}
+
+function filterByConcept(concept) {
+  modal.classList.remove("open");
+  document.querySelector('.tab-btn[data-tab="zt-table"]').click();
+  document.getElementById("themeFilter").value = "";
+  document.getElementById("industryFilter").value = "";
+  document.getElementById("patternFilter").value = "";
+  document.getElementById("boardFilter").value = "";
+  document.getElementById("searchInput").value = concept;
+  renderZtTable();
+}
+
+function renderDetailIntradayChart(s) {
+  const wrap = document.getElementById("mChartSvgWrap");
+  const tooltip = document.getElementById("chartTooltip");
+  const bars = s.intraday_bars || [];
+  if (bars.length < 2) {
+    wrap.innerHTML = `<div style="padding:36px;text-align:center;color:var(--text-muted);">当前日期暂无可用分钟级分时数据</div>`;
+    return;
+  }
+
+  const W = 840, H = 260, pL = 52, pR = 54, pT = 16, pB = 26;
+  const priceH = 162, volTop = pT + priceH + 14, volH = H - volTop - pB;
+  const plotW = W - pL - pR;
+
+  const prices = bars.flatMap(b => [b.close, b.avg_price || b.close]);
+  prices.push(s.pre_close, s.limit_up_price);
+  const minP = Math.min(...prices);
+  const maxP = Math.max(...prices);
+  const padP = Math.max((maxP - minP) * 0.08, s.pre_close * 0.005);
+  const yMin = minP - padP, yMax = maxP + padP;
+  const maxVol = Math.max(1, ...bars.map(b => b.volume));
+
+  const xAt = (i) => pL + (i / (bars.length - 1)) * plotW;
+  const yPrice = (p) => pT + (1 - (p - yMin) / (yMax - yMin)) * priceH;
+  const yVol = (v) => volTop + volH - (v / maxVol) * volH;
+
+  const pricePts = bars.map((b, i) => `${xAt(i).toFixed(1)},${yPrice(b.close).toFixed(1)}`).join(" ");
+  const avgPts = bars.map((b, i) => `${xAt(i).toFixed(1)},${yPrice(b.avg_price || b.close).toFixed(1)}`).join(" ");
+  const areaPts = `${xAt(0).toFixed(1)},${(pT+priceH).toFixed(1)} ${pricePts} ${xAt(bars.length-1).toFixed(1)},${(pT+priceH).toFixed(1)}`;
+
+  const yPre = yPrice(s.pre_close);
+  const yLim = yPrice(s.limit_up_price);
+
+  // Locate first & last seal bar indices
+  const findBarIdx = (hhmmss) => {
+    const hm = (hhmmss || "").slice(0, 5);
+    let idx = bars.findIndex(b => b.time >= hm);
+    return idx >= 0 ? idx : -1;
+  };
+  const firstIdx = findBarIdx(s.first_seal_time);
+  const lastIdx = findBarIdx(s.last_seal_time);
+
+  // Time axis labels
+  const tickMarks = ["09:30", "10:30", "11:30", "14:00", "15:00"];
+  const xTicksHtml = tickMarks.map(tm => {
+    const idx = bars.findIndex(b => b.time >= tm);
+    if (idx < 0) return "";
+    const x = xAt(idx);
+    return `<line x1="${x}" y1="${pT}" x2="${x}" y2="${volTop+volH}" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/>
+            <text x="${x}" y="${H-6}" text-anchor="middle" fill="var(--text-muted)" font-size="11">${tm}</text>`;
+  }).join("");
+
+  const barW = Math.max(1.2, (plotW / bars.length) * 0.68);
+  const volRects = bars.map((b, i) => {
+    const h = Math.max(1, (b.volume / maxVol) * volH);
+    const col = b.close >= (i > 0 ? bars[i-1].close : s.pre_close) ? "var(--up)" : "var(--down)";
+    return `<rect x="${(xAt(i) - barW/2).toFixed(1)}" y="${(volTop + volH - h).toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" fill="${col}" opacity="0.65"/>`;
+  }).join("");
+
+  const markerHtml = (idx, label, color, dy) => {
+    if (idx < 0) return "";
+    const cx = xAt(idx), cy = yPrice(bars[idx].close);
+    return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="${color}" stroke="#fff" stroke-width="1.5"/>
+            <text x="${Math.min(W - pR - 26, Math.max(pL + 26, cx)).toFixed(1)}" y="${(cy + dy).toFixed(1)}" text-anchor="middle" fill="${color}" font-size="11" font-weight="700">${label}</text>`;
+  };
+
+  wrap.innerHTML = `
+    <svg id="detailSvg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;cursor:crosshair;">
+      <defs>
+        <linearGradient id="ztArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--up)" stop-opacity="0.18"/>
+          <stop offset="100%" stop-color="var(--up)" stop-opacity="0.01"/>
+        </linearGradient>
+      </defs>
+      ${xTicksHtml}
+      <line x1="${pL}" y1="${yPre.toFixed(1)}" x2="${W-pR}" y2="${yPre.toFixed(1)}" stroke="var(--text-muted)" stroke-dasharray="4,3" stroke-width="1"/>
+      <text x="${pL-6}" y="${(yPre+3).toFixed(1)}" text-anchor="end" fill="var(--text-muted)" font-size="10.5">${s.pre_close.toFixed(2)}</text>
+      <text x="${W-pR+5}" y="${(yPre+3).toFixed(1)}" fill="var(--text-muted)" font-size="10.5">0.0%</text>
+
+      <line x1="${pL}" y1="${yLim.toFixed(1)}" x2="${W-pR}" y2="${yLim.toFixed(1)}" stroke="var(--up)" stroke-dasharray="4,3" stroke-width="1"/>
+      <text x="${pL-6}" y="${(yLim+3).toFixed(1)}" text-anchor="end" fill="var(--up)" font-size="10.5">${s.limit_up_price.toFixed(2)}</text>
+      <text x="${W-pR+5}" y="${(yLim+3).toFixed(1)}" fill="var(--up)" font-size="10.5">+${s.pct_chg.toFixed(1)}%</text>
+
+      <polygon points="${areaPts}" fill="url(#ztArea)"/>
+      <polyline fill="none" stroke="var(--amber)" stroke-width="1.3" points="${avgPts}"/>
+      <polyline fill="none" stroke="var(--up)" stroke-width="2" points="${pricePts}"/>
+      ${volRects}
+      ${markerHtml(firstIdx, "首封 " + s.first_seal_time.slice(0,5), "#dc2626", -9)}
+      ${(lastIdx >= 0 && lastIdx !== firstIdx) ? markerHtml(lastIdx, "末封 " + s.last_seal_time.slice(0,5), "#2563eb", 15) : ""}
+      <line id="crossX" x1="0" y1="${pT}" x2="0" y2="${volTop+volH}" stroke="var(--blue)" stroke-width="1" stroke-dasharray="3,2" style="display:none;"/>
+    </svg>
+  `;
+
+  const svg = document.getElementById("detailSvg");
+  const crossX = document.getElementById("crossX");
+  svg.addEventListener("mousemove", (evt) => {
+    const rect = svg.getBoundingClientRect();
+    const relX = ((evt.clientX - rect.left) / rect.width) * W;
+    if (relX < pL || relX > W - pR) { tooltip.style.display = "none"; crossX.style.display = "none"; return; }
+    const idx = Math.min(bars.length - 1, Math.max(0, Math.round(((relX - pL) / plotW) * (bars.length - 1))));
+    const b = bars[idx];
+    const cx = xAt(idx);
+    crossX.setAttribute("x1", cx); crossX.setAttribute("x2", cx); crossX.style.display = "block";
+    tooltip.innerHTML = `<strong>${b.time}</strong> ｜ 价 ${b.close.toFixed(2)}（${fmtPct(b.pct_chg)}）｜ 均 ${(b.avg_price||b.close).toFixed(2)} ｜ 额 ${fmtYuan(b.amount)}`;
+    tooltip.style.display = "block";
+    const px = (evt.clientX - rect.left);
+    tooltip.style.left = Math.min(rect.width - 260, Math.max(8, px + 12)) + "px";
+    tooltip.style.top = "36px";
+  });
+  svg.addEventListener("mouseleave", () => { tooltip.style.display = "none"; crossX.style.display = "none"; });
+}
+</script>
+</body>
+</html>
+"""
+
+
+def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
+    """Render and write the standalone interactive HTML research report."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    payload: dict[str, Any] = {
+        "trade_date": report.trade_date,
+        "sentiment": report.sentiment.to_dict(),
+        "zt_stocks": [s.to_dict() for s in report.zt_stocks],
+        "zb_stocks": [z.to_dict() for z in report.zb_stocks],
+        "dt_stocks": [d.to_dict() for d in report.dt_stocks],
+        "prev_zt_stocks": [p.to_dict() for p in report.prev_zt_stocks],
+        "theme_clusters": [
+            {
+                "theme": cl.theme,
+                "count": cl.count,
+                "max_boards": cl.max_boards,
+                "total_seal_amount": cl.total_seal_amount,
+                "total_turnover_amount": cl.total_turnover_amount,
+                "earliest_seal_time": cl.earliest_seal_time,
+                "codes": [s.code for s in cl.stocks],
+            }
+            for cl in report.theme_clusters
+        ],
+        "industry_counts": report.industry_counts,
+        "pattern_counts": report.pattern_counts,
+        "session_counts": report.session_counts,
+        "ladder": {k: [s.code for s in v] for k, v in report.ladder.items()},
+    }
+
+    # Safely escape </script> inside embedded JSON
+    payload_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+
+    tpl = Template(HTML_TEMPLATE)
+    html = tpl.render(
+        trade_date=report.trade_date,
+        generated_at=report.generated_at,
+        sentiment=report.sentiment,
+        theme_count=len(report.theme_clusters),
+        total_seal_str=format_yuan(report.sentiment.total_zt_seal),
+        total_turnover_str=format_yuan(report.sentiment.total_zt_turnover),
+        payload_json=payload_json,
+    )
+    out.write_text(html, encoding="utf-8")
+    return out
