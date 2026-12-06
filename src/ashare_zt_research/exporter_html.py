@@ -251,6 +251,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="topbar-actions">
       <div class="tab-bar">
         <button class="tab-btn active" data-tab="overview">总览与题材主线</button>
+        <button class="tab-btn" data-tab="policy-tab">国家政策雷达 ({{ sentiment.policy_count }})</button>
         <button class="tab-btn" data-tab="zt-table">涨停明细与过程 ({{ sentiment.zt_count }})</button>
         <button class="tab-btn" data-tab="lhb-table">龙虎榜资金 ({{ sentiment.lhb_count }})</button>
         <button class="tab-btn" data-tab="zb-table">炸板池 ({{ sentiment.zb_count }})</button>
@@ -314,6 +315,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
 
     <div class="panel">
+      <div class="panel-title">国家政策与当日涨停共振速览 <small>来源：新闻联播({{ cctv_date or '无' }}) / 中国政府网 / 部委政策库 / 财联社电报</small></div>
+      <div class="theme-grid" id="overviewPolicyGrid"></div>
+    </div>
+
+    <div class="panel">
       <div class="panel-title">连板梯队与人气高标 <small>点击个股查看 1 分钟分时涨停过程</small></div>
       <div id="ladderBox"></div>
     </div>
@@ -326,6 +332,50 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="panel">
       <div class="panel-title">所属行业分布（Top 12）<small>东方财富行业分类</small></div>
       <div id="industryChart"></div>
+    </div>
+  </section>
+
+  <!-- TAB 1.5: National Policy Radar -->
+  <section id="tab-policy-tab" class="hidden">
+    <div class="panel">
+      <div class="panel-title">政策 → A股板块共振矩阵 <small>自动交叉印证当日涨停池个股，点击个股可看分时与龙虎榜</small></div>
+      <div class="theme-grid" id="policySignalGrid"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">国家政策、新闻联播与重磅要闻明细 <small>共 {{ sentiment.policy_count }} 条（S级高层定调 {{ sentiment.policy_s_count }} 条）</small></div>
+      <div class="filter-bar">
+        <input type="text" id="policySearch" placeholder="搜索政策标题 / 摘要 / 映射板块 / 共振涨停股..." />
+        <select id="policyLevelFilter">
+          <option value="">全部政策级别</option>
+          <option value="S级·高层定调">S级·高层定调</option>
+          <option value="A级·部委政策">A级·部委政策</option>
+          <option value="B级·产业催化">B级·产业催化</option>
+        </select>
+        <select id="policySourceFilter">
+          <option value="">全部来源</option>
+          <option value="新闻联播">新闻联播</option>
+          <option value="中国政府网">中国政府网</option>
+          <option value="部委政策库">部委政策库</option>
+          <option value="财联社电报">财联社电报</option>
+          <option value="东财要闻">东财要闻</option>
+        </select>
+        <select id="policySectorFilter"><option value="">全部映射板块</option></select>
+        <span id="policyFilterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="center">级别 / 来源</th>
+              <th class="center">日期</th>
+              <th>政策标题与核心摘要</th>
+              <th>映射受益板块</th>
+              <th>当日共振涨停股</th>
+            </tr>
+          </thead>
+          <tbody id="policyTbody"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -539,7 +589,7 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     const target = btn.dataset.tab;
-    ["overview", "zt-table", "lhb-table", "zb-table", "dt-table", "prev-table"].forEach(id => {
+    ["overview", "policy-tab", "zt-table", "lhb-table", "zb-table", "dt-table", "prev-table"].forEach(id => {
       document.getElementById("tab-" + id).classList.toggle("hidden", id !== target);
     });
   });
@@ -564,6 +614,97 @@ function renderBarList(elId, items, color) {
 renderBarList("sessionChart", REPORT_DATA.session_counts, "var(--up)");
 renderBarList("patternChart", REPORT_DATA.pattern_counts, "var(--blue)");
 renderBarList("industryChart", REPORT_DATA.industry_counts.slice(0, 12), "var(--purple)");
+
+// Render Policy Radar (Overview Top 4 + Full Policy Tab)
+function policyLevelPill(lv) {
+  if (lv.startsWith("S级")) return `<span class="pill pill-up">${esc(lv)}</span>`;
+  if (lv.startsWith("A级")) return `<span class="pill pill-amber">${esc(lv)}</span>`;
+  return `<span class="pill pill-blue">${esc(lv)}</span>`;
+}
+
+function renderPolicySignalCard(sig) {
+  const chips = (sig.matched_zt_codes || []).map(code => {
+    const s = stockByCode[code];
+    if (!s) return "";
+    return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
+      <span class="nm">${esc(s.name)}</span>
+      <span class="meta">${esc(s.zt_stats_label)}</span>
+    </div>`;
+  }).join("");
+  const titlesHtml = (sig.sample_titles || []).slice(0, 2).map(t =>
+    `<div style="font-size:12px;color:var(--text-muted);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(t)}">• ${esc(t)}</div>`
+  ).join("");
+  return `<div class="theme-card">
+    <div class="theme-head">
+      <div class="theme-name">${esc(sig.sector)} <span class="pill pill-gray">${sig.policy_count}条政策</span></div>
+      ${policyLevelPill(sig.top_level)}
+    </div>
+    ${titlesHtml}
+    <div class="chip-list" style="margin-top:8px;">
+      ${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日暂无直接共振涨停股（可关注后续发酵）</span>'}
+    </div>
+  </div>`;
+}
+
+const policySignals = REPORT_DATA.policy_signals || [];
+document.getElementById("overviewPolicyGrid").innerHTML = policySignals.length
+  ? policySignals.slice(0, 6).map(renderPolicySignalCard).join("")
+  : `<div style="color:var(--text-muted);font-size:12.5px;">暂无国家政策数据</div>`;
+document.getElementById("policySignalGrid").innerHTML = policySignals.length
+  ? policySignals.map(renderPolicySignalCard).join("")
+  : `<div style="color:var(--text-muted);font-size:12.5px;">暂无国家政策共振信号</div>`;
+
+const policySectorSel = document.getElementById("policySectorFilter");
+policySignals.forEach(sig => {
+  const opt = document.createElement("option");
+  opt.value = sig.sector; opt.textContent = sig.sector; policySectorSel.appendChild(opt);
+});
+
+function renderPolicyTable() {
+  const q = (document.getElementById("policySearch").value || "").trim().toLowerCase();
+  const lv = document.getElementById("policyLevelFilter").value;
+  const src = document.getElementById("policySourceFilter").value;
+  const sec = document.getElementById("policySectorFilter").value;
+  const rows = (REPORT_DATA.policy_items || []).filter(p => {
+    if (lv && p.level !== lv) return false;
+    if (src && p.source !== src) return false;
+    if (sec && !(p.mapped_sectors || []).includes(sec)) return false;
+    if (q) {
+      const hay = [p.title, p.summary, p.source, ...(p.mapped_sectors||[]), ...(p.matched_zt_names||[])].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  document.getElementById("policyFilterCount").textContent = `显示 ${rows.length} / ${(REPORT_DATA.policy_items||[]).length} 条`;
+  document.getElementById("policyTbody").innerHTML = rows.map(p => {
+    const titleHtml = p.url
+      ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:700;text-decoration:none;">${esc(p.title)} ↗</a>`
+      : `<strong>${esc(p.title)}</strong>`;
+    const secHtml = (p.mapped_sectors || []).map(s => `<span class="pill pill-blue" style="margin:2px;">${esc(s)}</span>`).join("");
+    const ztHtml = (p.matched_zt_codes || []).map(code => {
+      const s = stockByCode[code];
+      return s ? `<span class="pill pill-up" style="cursor:pointer;margin:2px;" onclick="openStockModal('${s.code}')">${esc(s.name)}</span>` : "";
+    }).join("") || `<span style="color:var(--text-muted);font-size:11.5px;">—</span>`;
+    return `<tr style="cursor:default;">
+      <td class="center">
+        <div>${policyLevelPill(p.level)}</div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${esc(p.source)}</div>
+      </td>
+      <td class="center" style="font-size:12px;color:var(--text-muted);">${esc(p.pub_date)}</td>
+      <td style="max-width:460px;">
+        <div>${titleHtml}</div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;line-height:1.45;">${esc(p.summary)}</div>
+      </td>
+      <td style="max-width:210px;">${secHtml}</td>
+      <td style="max-width:210px;">${ztHtml}</td>
+    </tr>`;
+  }).join("");
+}
+["policySearch", "policyLevelFilter", "policySourceFilter", "policySectorFilter"].forEach(id => {
+  document.getElementById(id).addEventListener("input", renderPolicyTable);
+  document.getElementById(id).addEventListener("change", renderPolicyTable);
+});
+renderPolicyTable();
 
 // Render Ladder
 const ladderBox = document.getElementById("ladderBox");
@@ -1171,6 +1312,9 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
         "dt_stocks": [d.to_dict() for d in report.dt_stocks],
         "prev_zt_stocks": [p.to_dict() for p in report.prev_zt_stocks],
         "lhb_stocks": [x.to_dict() for x in report.lhb_stocks],
+        "policy_items": [p.to_dict() for p in report.policy_items],
+        "policy_signals": [ps.to_dict() for ps in report.policy_signals],
+        "cctv_date": report.cctv_date,
         "theme_clusters": [
             {
                 "theme": cl.theme,
@@ -1201,6 +1345,7 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
         total_seal_str=format_yuan(report.sentiment.total_zt_seal),
         total_turnover_str=format_yuan(report.sentiment.total_zt_turnover),
         lhb_inst_net_str=format_yuan(report.sentiment.lhb_inst_net_total),
+        cctv_date=report.cctv_date,
         payload_json=payload_json,
     )
     out.write_text(html, encoding="utf-8")

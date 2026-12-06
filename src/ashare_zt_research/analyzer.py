@@ -21,6 +21,7 @@ from .models import (
     ThemeCluster,
     ZhaBanStock,
 )
+from .policy import build_policy_radar
 
 # Tags that are structural/index/regional noise rather than actionable themes
 EXCLUDE_CONCEPT_TAGS = {
@@ -415,6 +416,10 @@ def build_daily_report(
     intraday_map: dict[str, dict[str, Any]],
     lhb_df: pd.DataFrame | None = None,
     lhb_seats_map: dict[str, dict[str, Any]] | None = None,
+    cctv_date: str = "",
+    cctv_rows: list[dict[str, Any]] | None = None,
+    gov_rows: list[dict[str, Any]] | None = None,
+    flash_rows: list[dict[str, Any]] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -689,6 +694,14 @@ def build_daily_report(
         # Sort LHB stocks: ZT today first, then net buy descending
         lhb_stocks.sort(key=lambda x: (0 if x.is_zt_today else 1, -x.lhb_net_amount))
 
+    # 5.6 Build national policy radar & sector resonance
+    policy_items, policy_signals = build_policy_radar(
+        cctv_rows=cctv_rows or [],
+        gov_rows=gov_rows or [],
+        flash_rows=flash_rows or [],
+        zt_stocks=zt_stocks,
+    )
+
     # 6. Market sentiment KPIs
     zt_count = len(zt_stocks)
     zb_count = len(zb_stocks)
@@ -730,6 +743,8 @@ def build_daily_report(
         lhb_count=len(lhb_stocks),
         zt_on_lhb_count=sum(1 for x in lhb_stocks if x.is_zt_today),
         lhb_inst_net_total=sum(x.inst_net_amount for x in lhb_stocks),
+        policy_count=len(policy_items),
+        policy_s_count=sum(1 for p in policy_items if p.level == "S级·高层定调"),
     )
 
     return DailyResearchReport(
@@ -741,6 +756,9 @@ def build_daily_report(
         dt_stocks=dt_stocks,
         prev_zt_stocks=prev_zt_stocks,
         lhb_stocks=lhb_stocks,
+        policy_items=policy_items,
+        policy_signals=policy_signals,
+        cctv_date=cctv_date,
         theme_clusters=theme_clusters,
         industry_counts=industry_counts,
         pattern_counts=pattern_counts,

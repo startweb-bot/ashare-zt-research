@@ -242,6 +242,180 @@ class AShareFetcher:
                     seats_map[c] = {"code": c, "buy": [], "sell": []}
         return seats_map
 
+    # ------------------------------------------------------------------
+    # National Policy & CCTV Xinwen Lianbo Fetchers
+    # ------------------------------------------------------------------
+    def fetch_cctv_news(self, date_yyyymmdd: str) -> tuple[str, list[dict[str, Any]]]:
+        """Fetch CCTV Xinwen Lianbo text for date_yyyymmdd (fallback to D-1 if before 19:00 broadcast)."""
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "cctv_news.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict):
+            return str(cached.get("cctv_date", "")), list(cached.get("rows", []))
+
+        base_dt = datetime.strptime(date_yyyymmdd, "%Y%m%d")
+        for offset in (0, 1):
+            cand_dt = base_dt - timedelta(days=offset)
+            cand_str = cand_dt.strftime("%Y%m%d")
+            cand_dash = cand_dt.strftime("%Y-%m-%d")
+            try:
+                fn = getattr(ak, "alternative_news_cctv", None) or getattr(ak, "news_cctv", None)
+                if fn is None:
+                    break
+                df = fn(date=cand_str)
+                if df is not None and not df.empty:
+                    rows = df.to_dict(orient="records")
+                    payload = {"cctv_date": cand_dash, "rows": rows}
+                    self._write_json_cache(cache_path, payload)
+                    return cand_dash, rows
+            except Exception as exc:
+                if offset == 1:
+                    print(f"[warn] 拉取新闻联播 ({cand_str}) 失败: {exc}")
+        return "", []
+
+    def fetch_gov_policies(self, date_yyyymmdd: str, lookback_days: int = 14) -> list[dict[str, Any]]:
+        """Fetch recent official policies from gov.cn (State Council & Ministry policy libraries)."""
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "gov_policies.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, list):
+            return cached
+
+        end_dt = datetime.strptime(date_yyyymmdd, "%Y%m%d")
+        # Include weekend policies if target date is recent (e.g., Friday run on weekend)
+        today_dt = datetime.now()
+        upper_dt = end_dt + timedelta(days=2) if (today_dt - end_dt).days <= 3 else end_dt
+        start_str = (end_dt - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
+        upper_str = upper_dt.strftime("%Y-%m-%d")
+
+        results: list[dict[str, Any]] = []
+        # 1. State Council latest policy JSON
+        try:
+            r = self._session.get(
+                "https://www.gov.cn/zhengce/zuixin/ZUIXINZHENGCE.json",
+                timeout=self.timeout,
+            )
+            r.raise_for_status()
+            items = r.json()
+            if isinstance(items, list):
+                for it in items:
+                    pub = str(it.get("DOCRELPUBTIME", "")).strip()[:10]
+                    if start_str <= pub <= upper_str:
+                        results.append(
+                            {
+                                "title": str(it.get("TITLE", "")).strip(),
+                                "summary": str(it.get("SUB_TITLE", "")).strip(),
+                                "pub_date": pub,
+                                "url": str(it.get("URL", "")).strip(),
+                                "source": "中国政府网",
+                            }
+                        )
+        except Exception as exc:
+            print(f"[warn] 拉取中国政府网最新政策失败: {exc}")
+
+        # 2. Ministry policy library (发改委/工信部/财政部/证监会等部门文件)
+        try:
+            r2 = self._session.get(
+                "https://sousuo.www.gov.cn/search-gov/data",
+                params={
+                    "t": "zhengcelibrary_bm",
+                    "p": "1",
+                    "n": "30",
+                    "sort": "pubtime",
+                    "sortType": "1",
+                },
+                timeout=self.timeout,
+            )
+            r2.raise_for_status()
+            j2 = r2.json()
+            cat_map = ((j2.get("searchVO") or {}).get("catMap") or {})
+            docs: list[dict[str, Any]] = []
+            for v in cat_map.values():
+                if isinstance(v, dict) and isinstance(v.get("listVO"), list):
+                    docs.extend(v["listVO"])
+            for doc in docs:
+                pub = str(doc.get("pubtimeStr", "") or doc.get("pcode", "")).strip()[:10].replace(".", "-")
+                title = re.sub(r"<[^>]+>", "", str(doc.get("title", ""))).strip()
+                if title and (not pub or start_str <= pub <= upper_str):
+                    results.append(
+                        {
+                            "title": title,
+                            "summary": re.sub(r"<[^>]+>", "", str(doc.get("summary", ""))).strip(),
+                            "pub_date": pub or upper_str,
+                            "url": str(doc.get("url", "")).strip(),
+                            "source": "部委政策库",
+                        }
+                    )
+        except Exception as exc:
+            print(f"[warn] 拉取部委政策库失败: {exc}")
+
+        if results:
+            self._write_json_cache(cache_path, results)
+        return results
+
+    def fetch_policy_flash_news(self, date_yyyymmdd: str) -> list[dict[str, Any]]:
+        """Fetch CLS key telegraphs & Eastmoney macro/policy flashes near date_yyyymmdd."""
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "flash_news.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, list):
+            return cached
+
+        end_dt = datetime.strptime(date_yyyymmdd, "%Y%m%d")
+        today_dt = datetime.now()
+        upper_dt = end_dt + timedelta(days=2) if (today_dt - end_dt).days <= 3 else end_dt
+        start_str = (end_dt - timedelta(days=1)).strftime("%Y-%m-%d")
+        upper_str = upper_dt.strftime("%Y-%m-%d")
+
+        results: list[dict[str, Any]] = []
+
+        # 1. CLS key telegraphs
+        try:
+            cls_fn = getattr(ak, "stock_news_global_cls", None) or getattr(ak, "stock_info_global_cls", None)
+            if cls_fn is not None:
+                df_cls = cls_fn(symbol="重点")
+                if df_cls is not None and not df_cls.empty:
+                    for _, row in df_cls.iterrows():
+                        d_str = str(row.get("发布日期", "")).strip()[:10]
+                        t_str = str(row.get("发布时间", "")).strip()[:5]
+                        if d_str and not (start_str <= d_str <= upper_str):
+                            continue
+                        results.append(
+                            {
+                                "title": str(row.get("标题", "")).strip(),
+                                "content": str(row.get("内容", "")).strip(),
+                                "pub_date": f"{d_str} {t_str}".strip(),
+                                "url": "",
+                                "source": "财联社电报",
+                            }
+                        )
+        except Exception as exc:
+            print(f"[warn] 拉取财联社重点电报失败: {exc}")
+
+        # 2. Eastmoney global finance news
+        try:
+            em_fn = getattr(ak, "stock_news_global_em", None) or getattr(ak, "stock_info_global_em", None)
+            if em_fn is not None:
+                df_em = em_fn()
+                if df_em is not None and not df_em.empty:
+                    for _, row in df_em.iterrows():
+                        dt_raw = str(row.get("发布时间", "")).strip()
+                        d_str = dt_raw[:10]
+                        if d_str and not (start_str <= d_str <= upper_str):
+                            continue
+                        results.append(
+                            {
+                                "title": str(row.get("标题", "")).strip(),
+                                "content": str(row.get("摘要", "")).strip(),
+                                "pub_date": dt_raw[:16],
+                                "url": str(row.get("链接", "")).strip(),
+                                "source": "东财要闻",
+                            }
+                        )
+        except Exception as exc:
+            print(f"[warn] 拉取东财全球要闻失败: {exc}")
+
+        if results:
+            self._write_json_cache(cache_path, results)
+        return results
+
     def fetch_stock_concepts(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
         """Fetch precise concept tags & main business description from Eastmoney F10."""
         c = str(code).zfill(6)

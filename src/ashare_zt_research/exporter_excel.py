@@ -415,5 +415,60 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_lhb.auto_filter.ref = f"A1:{get_column_letter(len(lhb_headers))}{len(report.lhb_stocks) + 1}"
     _apply_table_widths(ws_lhb, [6, 10, 12, 9, 9, 14, 13, 13, 13, 16, 22, 28, 28, 36, 30, 24])
 
+    # ------------------------------------------------------------------
+    # Sheet 7: 国家政策与板块映射
+    # ------------------------------------------------------------------
+    ws_pol = wb.create_sheet("国家政策与板块映射")
+    pol_headers = [
+        "序号",
+        "政策级别",
+        "信息来源",
+        "发布日期",
+        "政策标题",
+        "映射受益板块",
+        "当日共振涨停股",
+        "核心摘要",
+        "原文链接",
+    ]
+    ws_pol.append(pol_headers)
+    _style_header_row(ws_pol, 1, len(pol_headers))
+    for i, p in enumerate(report.policy_items, start=1):
+        ws_pol.append(
+            [
+                i,
+                p.level,
+                p.source,
+                p.pub_date,
+                p.title,
+                "、".join(p.mapped_sectors),
+                "、".join(p.matched_zt_names),
+                p.summary,
+                p.url,
+            ]
+        )
+        r_i = i + 1
+        ws_pol.row_dimensions[r_i].height = 36
+        for c_i in range(1, len(pol_headers) + 1):
+            cell = ws_pol.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (5, 6, 7, 8, 9) else "center",
+                vertical="center",
+                wrap_text=(c_i in (5, 6, 7, 8)),
+            )
+        if p.level.startswith("S级"):
+            ws_pol.cell(row=r_i, column=2).font = RED_FONT
+            ws_pol.cell(row=r_i, column=2).fill = RED_BG
+        elif p.level.startswith("A级"):
+            ws_pol.cell(row=r_i, column=2).font = AMBER_FONT
+            ws_pol.cell(row=r_i, column=2).fill = AMBER_BG
+        if p.matched_zt_names:
+            ws_pol.cell(row=r_i, column=7).font = RED_FONT
+
+    ws_pol.freeze_panes = "E2"
+    ws_pol.auto_filter.ref = f"A1:{get_column_letter(len(pol_headers))}{len(report.policy_items) + 1}"
+    _apply_table_widths(ws_pol, [6, 15, 13, 15, 38, 24, 24, 50, 32])
+
     wb.save(out)
     return out

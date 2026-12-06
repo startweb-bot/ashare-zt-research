@@ -85,8 +85,8 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
 <body>
 <div class="wrap">
   <div class="hero">
-    <h1>A股每日涨停与龙虎榜复盘看板</h1>
-    <p>由 GitHub Actions 每个交易日收盘后自动运行生成 ｜ 涵盖涨停池、1分钟分时涨停过程、题材主线聚类与龙虎榜买卖前五席位</p>
+    <h1>A股每日涨停、龙虎榜与国家政策复盘看板</h1>
+    <p>由 GitHub Actions 每个交易日收盘后自动运行生成 ｜ 涵盖涨停1分钟分时过程、题材聚类、龙虎榜买卖前五席位与国家政策/新闻联播板块共振</p>
   </div>
 
   {% if latest %}
@@ -106,7 +106,14 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
       <div class="kpi"><div class="l">最高连板</div><div class="v up">{{ latest.max_boards }}连板</div></div>
       <div class="kpi"><div class="l">昨涨停均涨</div><div class="v {{ 'up' if latest.prev_zt_avg_pct >= 0 else 'down' }}">{{ "%+.2f"|format(latest.prev_zt_avg_pct) }}%</div></div>
       <div class="kpi"><div class="l">龙虎榜(涨停上榜)</div><div class="v blue">{{ latest.lhb_count }} ({{ latest.zt_on_lhb_count }})</div></div>
+      <div class="kpi"><div class="l">国家政策(S级)</div><div class="v amber">{{ latest.policy_count or 0 }} ({{ latest.policy_s_count or 0 }})</div></div>
     </div>
+    {% if latest.top_policy_sectors %}
+    <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
+      <strong>政策共振方向：</strong>
+      {% for ps in latest.top_policy_sectors %}<span class="pill" style="background:var(--amber-soft);color:var(--amber);">{{ ps }}</span>{% endfor %}
+    </div>
+    {% endif %}
   </div>
   {% endif %}
 
@@ -124,6 +131,7 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
             <th>昨涨停均涨</th>
             <th>龙虎榜(涨停)</th>
             <th>核心题材主线 Top 3</th>
+            <th>政策共振焦点</th>
             <th>报告</th>
           </tr>
         </thead>
@@ -138,6 +146,7 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
             <td class="{{ 'up' if r.prev_zt_avg_pct >= 0 else 'down' }}">{{ "%+.2f"|format(r.prev_zt_avg_pct) }}%</td>
             <td>{{ r.lhb_count }} ({{ r.zt_on_lhb_count }})</td>
             <td>{% for t in r.top_themes %}<span class="pill">{{ t }}</span>{% endfor %}</td>
+            <td>{% for ps in (r.top_policy_sectors or [])[:2] %}<span class="pill" style="background:var(--amber-soft);color:var(--amber);">{{ ps }}</span>{% endfor %}</td>
             <td><a class="row-link" href="{{ r.report_href }}">打开报告 →</a></td>
           </tr>
           {% endfor %}
@@ -192,6 +201,11 @@ def update_pages_site(
     if not top_themes and report.theme_clusters:
         top_themes = [f"{cl.theme}({cl.count})" for cl in report.theme_clusters[:3]]
 
+    top_policy_sectors = [
+        f"{ps.sector}({len(ps.matched_zt_codes)}涨停)" if ps.matched_zt_codes else ps.sector
+        for ps in report.policy_signals[:3]
+    ]
+
     entries[report.trade_date] = {
         "trade_date": report.trade_date,
         "zt_count": s.zt_count,
@@ -205,6 +219,9 @@ def update_pages_site(
         "lhb_count": s.lhb_count,
         "zt_on_lhb_count": s.zt_on_lhb_count,
         "lhb_inst_net_str": format_yuan(s.lhb_inst_net_total),
+        "policy_count": s.policy_count,
+        "policy_s_count": s.policy_s_count,
+        "top_policy_sectors": top_policy_sectors,
         "top_themes": top_themes,
         "report_href": f"reports/{dst_html.name}",
         "updated_at": report.generated_at,

@@ -82,6 +82,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="跳过龙虎榜总表与买卖前五席位拉取",
     )
     parser.add_argument(
+        "--no-policy",
+        action="store_true",
+        help="跳过国家政策、新闻联播与财经快讯监测",
+    )
+    parser.add_argument(
         "--lhb-extra-limit",
         type=int,
         default=20,
@@ -125,6 +130,12 @@ def _send_optional_webhooks(report: DailyResearchReport, html_name: str, pages_u
         lines.append(
             f"• 龙虎榜：{s.lhb_count} 只上榜（涨停 {s.zt_on_lhb_count} 只），机构净买 {format_yuan(s.lhb_inst_net_total)}；焦点：{top_lhb}"
         )
+    if report.policy_signals:
+        pol_str = "、".join(
+            f"{ps.sector}({len(ps.matched_zt_codes)}涨停)" if ps.matched_zt_codes else ps.sector
+            for ps in report.policy_signals[:3]
+        )
+        lines.append(f"• 国家政策共振（共 {s.policy_count} 条 / S级 {s.policy_s_count} 条）：{pol_str}")
     if report_link:
         lines.append(f"• 在线交互报告：{report_link}")
     text = "\n".join(lines)
@@ -246,6 +257,18 @@ def main(argv: list[str] | None = None) -> int:
         seats_ok = sum(1 for v in lhb_seats_map.values() if v.get("buy") or v.get("sell"))
         print(f"    龙虎榜席位补全完成：{seats_ok}/{len(seat_targets)} 只")
 
+    # National policy, CCTV Xinwen Lianbo & macro flashes
+    cctv_date, cctv_rows, gov_rows, flash_rows = "", [], [], []
+    if not args.no_policy:
+        print("    正在拉取国家政策、新闻联播与财联社/东财重点要闻...")
+        cctv_date, cctv_rows = fetcher.fetch_cctv_news(date_yyyymmdd)
+        gov_rows = fetcher.fetch_gov_policies(date_yyyymmdd)
+        flash_rows = fetcher.fetch_policy_flash_news(date_yyyymmdd)
+        print(
+            f"    政策源补全完成：新闻联播({cctv_date or '无'}) {len(cctv_rows)} 条｜"
+            f"政府网/部委 {len(gov_rows)} 条｜财经电报 {len(flash_rows)} 条"
+        )
+
     report = build_daily_report(
         date_yyyymmdd=date_yyyymmdd,
         zt_df=zt_df,
@@ -256,6 +279,10 @@ def main(argv: list[str] | None = None) -> int:
         intraday_map=intraday_map,
         lhb_df=lhb_df,
         lhb_seats_map=lhb_seats_map,
+        cctv_date=cctv_date,
+        cctv_rows=cctv_rows,
+        gov_rows=gov_rows,
+        flash_rows=flash_rows,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -274,6 +301,8 @@ def main(argv: list[str] | None = None) -> int:
             "dt_stocks": [d.to_dict() for d in report.dt_stocks],
             "prev_zt_stocks": [p.to_dict() for p in report.prev_zt_stocks],
             "lhb_stocks": [x.to_dict() for x in report.lhb_stocks],
+            "policy_items": [p.to_dict() for p in report.policy_items],
+            "policy_signals": [ps.to_dict() for ps in report.policy_signals],
         }
         json_path.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         extra_paths.append(json_path)
@@ -314,6 +343,12 @@ def main(argv: list[str] | None = None) -> int:
         print("\n🐉 龙虎榜涨停焦点 Top 5:")
         for item in [x for x in report.lhb_stocks if x.is_zt_today][:5]:
             print(f"  - {item.name}({item.code}) [{item.chip_verdict}]: {item.lhb_summary}")
+
+    if report.policy_signals:
+        print(f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条）:")
+        for ps in report.policy_signals[:5]:
+            zt_txt = "、".join(ps.matched_zt_names[:5]) if ps.matched_zt_names else "暂无直接共振涨停"
+            print(f"  - {ps.sector} [{ps.top_level}, {ps.policy_count}条] → 共振涨停: {zt_txt}")
 
     print("\n✅ 报告已生成:")
     print(f"  - 交互式 HTML 报告: {html_path.resolve()}")

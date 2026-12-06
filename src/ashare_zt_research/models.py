@@ -76,6 +76,39 @@ class LHBStock:
 
 
 @dataclass
+class PolicyItem:
+    """Single national policy, CCTV news item, or macro flash with sector mapping."""
+
+    title: str
+    source: str  # 新闻联播 / 中国政府网 / 部委政策库 / 财联社电报 / 东财要闻
+    pub_date: str  # YYYY-MM-DD or YYYY-MM-DD HH:MM
+    level: str  # S级·高层定调 / A级·部委政策 / B级·产业催化
+    summary: str
+    url: str = ""
+    mapped_sectors: list[str] = field(default_factory=list)
+    matched_zt_codes: list[str] = field(default_factory=list)
+    matched_zt_names: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class PolicySectorSignal:
+    """Aggregated policy-to-sector resonance signal."""
+
+    sector: str
+    policy_count: int
+    top_level: str  # S级·高层定调 / A级·部委政策 / B级·产业催化
+    sample_titles: list[str] = field(default_factory=list)
+    matched_zt_codes: list[str] = field(default_factory=list)
+    matched_zt_names: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class StockZTDetail:
     """Comprehensive limit-up record for one stock on a given trading day."""
 
@@ -230,6 +263,8 @@ class MarketSentiment:
     lhb_count: int = 0  # 龙虎榜上榜股票数(去重)
     zt_on_lhb_count: int = 0  # 涨停股上榜数
     lhb_inst_net_total: float = 0.0  # 上榜股机构合计净买额
+    policy_count: int = 0  # 当期捕获国家政策与要闻数
+    policy_s_count: int = 0  # S级高层定调数量
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -247,6 +282,9 @@ class DailyResearchReport:
     dt_stocks: list[DieTingStock]
     prev_zt_stocks: list[PreviousZTStock]
     lhb_stocks: list[LHBStock]
+    policy_items: list[PolicyItem]
+    policy_signals: list[PolicySectorSignal]
+    cctv_date: str
     theme_clusters: list[ThemeCluster]
     industry_counts: list[tuple[str, int]]
     pattern_counts: list[tuple[str, int]]
