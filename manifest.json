@@ -12,6 +12,13 @@
     "lhb_count": 65,
     "zt_on_lhb_count": 25,
     "lhb_inst_net_str": "1.61亿",
+    "zt_main_net_str": "111.72亿",
+    "top_potentials": [
+      "浙大网新(85分·2连板)",
+      "陕西金叶(85分·2连板)",
+      "富奥股份(84分·2连板)",
+      "信雅达(74分·首板)"
+    ],
     "policy_count": 40,
     "policy_s_count": 11,
     "top_policy_sectors": [
@@ -25,7 +32,7 @@
       "电商概念(7)"
     ],
     "report_href": "reports/zt_report_20261211.html",
-    "updated_at": "2026-12-12 18:51:41 CST"
+    "updated_at": "2026-12-12 20:47:54 CST"
   },
   {
     "trade_date": "2026-12-10",
@@ -40,6 +47,13 @@
     "lhb_count": 61,
     "zt_on_lhb_count": 23,
     "lhb_inst_net_str": "2.62亿",
+    "zt_main_net_str": "146.61亿",
+    "top_potentials": [
+      "东信和平(88分·6天3板)",
+      "峨眉山Ａ(87分·2连板)",
+      "春秋电子(71分·首板)",
+      "海正生材(69分·首板)"
+    ],
     "policy_count": 40,
     "policy_s_count": 7,
     "top_policy_sectors": [
@@ -53,7 +67,7 @@
       "小米概念(5)"
     ],
     "report_href": "reports/zt_report_20261210.html",
-    "updated_at": "2026-12-12 18:50:55 CST"
+    "updated_at": "2026-12-12 20:47:51 CST"
   },
   {
     "trade_date": "2026-12-09",
@@ -68,6 +82,13 @@
     "lhb_count": 59,
     "zt_on_lhb_count": 22,
     "lhb_inst_net_str": "-4.18亿",
+    "zt_main_net_str": "151.54亿",
+    "top_potentials": [
+      "大唐电信(75分·6天4板)",
+      "伟创电气(70分·首板)",
+      "博菲电气(68分·5天4板)",
+      "飞天诚信(67分·首板)"
+    ],
     "policy_count": 26,
     "policy_s_count": 9,
     "top_policy_sectors": [
@@ -81,7 +102,7 @@
       "人形机器人(7)"
     ],
     "report_href": "reports/zt_report_20261209.html",
-    "updated_at": "2026-12-12 18:50:08 CST"
+    "updated_at": "2026-12-12 20:47:48 CST"
   },
   {
     "trade_date": "2026-12-08",
@@ -96,6 +117,13 @@
     "lhb_count": 64,
     "zt_on_lhb_count": 24,
     "lhb_inst_net_str": "4530万",
+    "zt_main_net_str": "198.19亿",
+    "top_potentials": [
+      "创益通(81分·首板)",
+      "海天瑞声(80分·首板)",
+      "中央商场(77分·10天5板)",
+      "长虹美菱(77分·3连板)"
+    ],
     "policy_count": 23,
     "policy_s_count": 8,
     "top_policy_sectors": [
@@ -109,7 +137,7 @@
       "人形机器人(13)"
     ],
     "report_href": "reports/zt_report_20261208.html",
-    "updated_at": "2026-12-12 18:49:36 CST"
+    "updated_at": "2026-12-12 20:47:45 CST"
   },
   {
     "trade_date": "2026-12-07",
@@ -124,6 +152,13 @@
     "lhb_count": 73,
     "zt_on_lhb_count": 19,
     "lhb_inst_net_str": "-2494万",
+    "zt_main_net_str": "94.56亿",
+    "top_potentials": [
+      "长虹美菱(79分·2连板)",
+      "昆船智能(76分·3天2板)",
+      "华映科技(73分·4连板)",
+      "华宝股份(72分·首板)"
+    ],
     "policy_count": 23,
     "policy_s_count": 8,
     "top_policy_sectors": [
@@ -137,7 +172,7 @@
       "鸿蒙概念(6)"
     ],
     "report_href": "reports/zt_report_20261207.html",
-    "updated_at": "2026-12-12 18:48:31 CST"
+    "updated_at": "2026-12-12 20:47:39 CST"
   },
   {
     "trade_date": "2026-12-04",
