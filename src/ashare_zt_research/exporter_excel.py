@@ -87,6 +87,11 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "换手率(%)",
         "流通市值(亿)",
         "涨停过程文字复盘",
+        "主力净流入(万)",
+        "主力净占比(%)",
+        "近5日主力(万)",
+        "潜力分",
+        "潜力分层",
         "龙虎榜资金定性",
         "龙虎榜净买(万)",
         "精准概念标签",
@@ -120,6 +125,11 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             st.turnover_rate,
             round(st.circulating_mv / 1e8, 2),
             st.process_summary,
+            round(st.main_net_amount / 1e4, 1) if st.flow_source == "sina" else "",
+            st.main_net_pct if st.flow_source == "sina" else "",
+            round(st.main_net_5d / 1e4, 1) if st.flow_source == "sina" else "",
+            st.potential_score,
+            st.potential_tier,
             st.lhb_verdict if st.on_lhb else "",
             round(st.lhb_net_amount / 1e4, 1) if st.on_lhb else "",
             "、".join(st.concepts[:10]),
@@ -135,9 +145,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.border = THIN_BORDER
             if is_zebra:
                 cell.fill = ZEBRA_FILL
-            if c_idx in (23, 26, 27):
+            if c_idx in (23, 31, 32):
                 cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-            elif c_idx in (3, 7, 8, 9, 10, 24):
+            elif c_idx in (3, 7, 8, 9, 10, 28, 29):
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             else:
                 cell.alignment = Alignment(horizontal="center", vertical="center")
@@ -156,14 +166,19 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             ws_zt.cell(row=r_idx, column=12).font = RED_FONT
         if st.intraday_low_pct < 0:
             ws_zt.cell(row=r_idx, column=13).font = GREEN_FONT
+        if st.flow_source == "sina":
+            ws_zt.cell(row=r_idx, column=24).font = RED_FONT if st.main_net_amount >= 0 else GREEN_FONT
+        if st.potential_score >= 70:
+            ws_zt.cell(row=r_idx, column=27).font = RED_FONT
+            ws_zt.cell(row=r_idx, column=27).fill = RED_BG
         if st.on_lhb:
-            ws_zt.cell(row=r_idx, column=25).font = RED_FONT if st.lhb_net_amount >= 0 else GREEN_FONT
+            ws_zt.cell(row=r_idx, column=30).font = RED_FONT if st.lhb_net_amount >= 0 else GREEN_FONT
 
     ws_zt.freeze_panes = "D2"
     ws_zt.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(report.zt_stocks) + 1}"
     _apply_table_widths(
         ws_zt,
-        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 11, 12, 11, 10, 12, 46, 18, 14, 36, 40],
+        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 11, 12, 11, 10, 12, 46, 14, 12, 14, 9, 14, 18, 14, 36, 40],
     )
 
     # ------------------------------------------------------------------
@@ -469,6 +484,82 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_pol.freeze_panes = "E2"
     ws_pol.auto_filter.ref = f"A1:{get_column_letter(len(pol_headers))}{len(report.policy_items) + 1}"
     _apply_table_widths(ws_pol, [6, 15, 13, 15, 38, 24, 24, 50, 32])
+
+    # ------------------------------------------------------------------
+    # Sheet 8: 潜力观察榜与资金流向 (Ranked by potential_score)
+    # ------------------------------------------------------------------
+    ws_pot = wb.create_sheet("潜力观察榜与资金流向")
+    pot_headers = [
+        "排名",
+        "综合潜力分",
+        "观察分层",
+        "代码",
+        "名称",
+        "涨停统计",
+        "主归属题材",
+        "所属行业",
+        "封板形态",
+        "首封时间",
+        "主力净流入(万)",
+        "主力占比(%)",
+        "特大单净流入(万)",
+        "近5日主力(万)",
+        "5日净入天数",
+        "封单额(亿)",
+        "换手率(%)",
+        "多因子亮点",
+        "风控提示",
+    ]
+    ws_pot.append(pot_headers)
+    _style_header_row(ws_pot, 1, len(pot_headers))
+    ranked = sorted(report.zt_stocks, key=lambda s: (-s.potential_score, -s.main_net_amount))
+    for i, st in enumerate(ranked, start=1):
+        ws_pot.append(
+            [
+                i,
+                st.potential_score,
+                st.potential_tier,
+                st.code,
+                st.name,
+                st.zt_stats_label,
+                st.primary_theme,
+                st.industry,
+                st.seal_pattern,
+                st.first_seal_time,
+                round(st.main_net_amount / 1e4, 1) if st.flow_source == "sina" else "",
+                st.main_net_pct if st.flow_source == "sina" else "",
+                round(st.super_net_amount / 1e4, 1) if st.flow_source == "sina" else "",
+                round(st.main_net_5d / 1e4, 1) if st.flow_source == "sina" else "",
+                st.pos_flow_days_5d if st.flow_source == "sina" else "",
+                round(st.seal_amount / 1e8, 2),
+                st.turnover_rate,
+                " | ".join(st.potential_highlights),
+                " | ".join(st.potential_risks),
+            ]
+        )
+        r_i = i + 1
+        ws_pot.row_dimensions[r_i].height = 30
+        for c_i in range(1, len(pot_headers) + 1):
+            cell = ws_pot.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (3, 7, 8, 9, 18, 19) else "center",
+                vertical="center",
+                wrap_text=(c_i in (18, 19)),
+            )
+        if st.potential_score >= 70:
+            ws_pot.cell(row=r_i, column=2).font = RED_FONT
+            ws_pot.cell(row=r_i, column=2).fill = RED_BG
+        if st.flow_source == "sina":
+            ws_pot.cell(row=r_i, column=11).font = RED_FONT if st.main_net_amount >= 0 else GREEN_FONT
+            ws_pot.cell(row=r_i, column=14).font = RED_FONT if st.main_net_5d >= 0 else GREEN_FONT
+        if st.potential_risks:
+            ws_pot.cell(row=r_i, column=19).font = AMBER_FONT
+
+    ws_pot.freeze_panes = "F2"
+    ws_pot.auto_filter.ref = f"A1:{get_column_letter(len(pot_headers))}{len(ranked) + 1}"
+    _apply_table_widths(ws_pot, [6, 11, 14, 10, 12, 11, 15, 13, 12, 11, 14, 12, 15, 14, 11, 11, 10, 42, 26])
 
     wb.save(out)
     return out

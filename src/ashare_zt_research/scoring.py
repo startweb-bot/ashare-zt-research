@@ -1,0 +1,162 @@
+"""Multi-factor objective potential-stock scoring engine for A-share daily limit-up review.
+
+Dimensions (max 100 pts, objective quantitative research reference — not investment advice):
+  1. Capital Flow Strength (up to 30 pts): main net inflow, super-large order ratio, 5-day persistence.
+  2. Seal Quality & Strength (up to 25 pts): seal pattern, first-seal speed, seal-to-MV ratio, zero breaks.
+  3. LHB Chip Structure (up to 20 pts): institutional / northbound / famous hot-money alignment; penalize Lasa retail or institutional dumping.
+  4. Theme & Policy Resonance (up to 15 pts): active multi-stock main theme + S/A-level policy resonance + 2-3 board positioning.
+  5. Turnover & Float Health (up to 10 pts): healthy turnover band (4%-16%) and nimble circulating MV.
+"""
+
+from __future__ import annotations
+
+from .models import PolicySectorSignal, StockZTDetail, ThemeCluster
+
+
+def _fmt_yuan(val: float) -> str:
+    if abs(val) >= 1e8:
+        return f"{val / 1e8:.2f}亿"
+    if abs(val) >= 1e4:
+        return f"{val / 1e4:.0f}万"
+    return f"{val:.0f}元"
+
+
+def score_potential_stocks(
+    zt_stocks: list[StockZTDetail],
+    theme_clusters: list[ThemeCluster],
+    policy_signals: list[PolicySectorSignal],
+) -> None:
+    """In-place compute potential_score, potential_tier, potential_highlights & potential_risks."""
+    policy_zt_set = {c for ps in policy_signals for c in ps.matched_zt_codes}
+    theme_size = {cl.theme: cl.count for cl in theme_clusters}
+
+    for s in zt_stocks:
+        score = 0.0
+        highlights: list[str] = []
+        risks: list[str] = []
+
+        # 1. Capital Flow Strength (up to 30 pts)
+        has_flow = s.flow_source not in ("", "none")
+        if has_flow:
+            if s.main_net_pct >= 25.0:
+                score += 17.0
+                highlights.append(f"主力净占比{s.main_net_pct:.1f}%")
+            elif s.main_net_pct >= 15.0:
+                score += 12.0
+                highlights.append(f"主力净占比{s.main_net_pct:.1f}%")
+            elif s.main_net_pct >= 6.0:
+                score += 7.0
+            elif s.main_net_amount < 0:
+                score -= 12.0
+                risks.append(f"主力净流出{_fmt_yuan(abs(s.main_net_amount))}")
+
+            if s.main_net_amount >= 1.5e8:
+                score += 7.0
+                highlights.append(f"主力净买{_fmt_yuan(s.main_net_amount)}")
+            elif s.main_net_amount >= 6.0e7:
+                score += 4.0
+
+            if s.super_net_pct >= 20.0:
+                score += 3.0
+                highlights.append(f"特大单占比{s.super_net_pct:.1f}%")
+
+            if s.main_net_5d > 0 and s.pos_flow_days_5d >= 3:
+                score += 3.0
+                highlights.append(f"5日{s.pos_flow_days_5d}天主力净入")
+
+        # 2. Seal Quality & Intraday Strength (up to 25 pts)
+        if s.seal_pattern in ("一字板", "早盘秒板"):
+            score += 14.0
+        elif s.seal_pattern in ("T字板", "早盘强势板", "深水反核板"):
+            score += 12.0
+        elif s.seal_pattern in ("分歧回封", "上午震荡板"):
+            score += 8.0
+        elif s.seal_pattern == "午后拉升板":
+            score += 6.0
+        elif s.seal_pattern == "烂板回封":
+            score += 2.0
+            risks.append(f"盘中炸板{s.break_count}次")
+        elif s.seal_pattern == "尾盘偷袭板":
+            score -= 4.0
+            risks.append("尾盘偷袭封板")
+
+        if s.seal_to_mv_pct >= 3.0:
+            score += 8.0
+            highlights.append(f"封单占流值{s.seal_to_mv_pct:.1f}%")
+        elif s.seal_to_mv_pct >= 1.2:
+            score += 5.0
+
+        if s.break_count == 0:
+            score += 3.0
+
+        # 3. Dragon-Tiger List Chip Structure (up to 20 pts)
+        if s.on_lhb:
+            if s.lhb_verdict in ("机构+游资合力", "机构主导净买"):
+                score += 14.0
+                highlights.append(f"龙虎榜:{s.lhb_verdict}")
+            elif s.lhb_verdict in ("知名游资主封", "北向资金主买", "主力净买主导"):
+                score += 10.0
+                highlights.append(f"龙虎榜:{s.lhb_verdict}")
+            elif "拉萨" in s.lhb_verdict or "出货" in s.lhb_verdict:
+                score -= 10.0
+                risks.append(f"龙虎榜:{s.lhb_verdict}")
+
+            if s.lhb_inst_net >= 3.0e7:
+                score += 6.0
+                highlights.append(f"机构净买{_fmt_yuan(s.lhb_inst_net)}")
+            elif s.lhb_inst_net <= -5.0e7:
+                score -= 5.0
+                risks.append(f"机构净卖{_fmt_yuan(abs(s.lhb_inst_net))}")
+
+        # 4. Theme & Policy Resonance (up to 15 pts)
+        tsize = theme_size.get(s.primary_theme, 1)
+        if s.primary_theme != "独立/公告题材" and tsize >= 5:
+            score += 7.0
+            highlights.append(f"主线:{s.primary_theme}({tsize}只)")
+        elif s.primary_theme != "独立/公告题材" and tsize >= 3:
+            score += 4.0
+
+        if s.code in policy_zt_set:
+            score += 4.0
+            highlights.append("国家政策共振")
+
+        if 2 <= s.consecutive_boards <= 3:
+            score += 4.0
+            highlights.append(f"{s.zt_stats_label}卡位")
+        elif s.consecutive_boards >= 5:
+            risks.append(f"高位{s.consecutive_boards}连板防分歧")
+
+        # 5. Turnover & Float Health (up to 10 pts)
+        if 4.0 <= s.turnover_rate <= 16.0:
+            score += 8.0
+        elif 1.5 <= s.turnover_rate < 4.0:
+            score += 5.0
+        elif s.turnover_rate > 28.0:
+            score -= 5.0
+            risks.append(f"极高换手{s.turnover_rate:.1f}%")
+        elif s.turnover_rate < 1.5 and s.consecutive_boards >= 3:
+            risks.append("缩量连板注意筹码断层")
+
+        if 0 < s.circulating_mv <= 1.5e10:
+            score += 2.0
+
+        score = max(0.0, min(100.0, round(score, 1)))
+        s.potential_score = score
+        s.potential_highlights = highlights[:6]
+        s.potential_risks = risks[:4]
+
+        # Tier classification
+        if (has_flow and s.main_net_amount < 0) or (
+            s.on_lhb and ("拉萨" in s.lhb_verdict or "出货" in s.lhb_verdict)
+        ):
+            s.potential_tier = "风险警示"
+        elif s.consecutive_boards >= 5:
+            s.potential_tier = "高位风向标"
+        elif s.on_lhb and s.lhb_inst_net >= 5.0e7 and score >= 48.0:
+            s.potential_tier = "机构逻辑驱动"
+        elif 2 <= s.consecutive_boards <= 4 and score >= 62.0:
+            s.potential_tier = "连板核心卡位"
+        elif s.consecutive_boards == 1 and score >= 62.0:
+            s.potential_tier = "低位首板抢筹"
+        else:
+            s.potential_tier = "普通观察"

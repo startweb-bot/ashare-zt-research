@@ -22,6 +22,7 @@ from .models import (
     ZhaBanStock,
 )
 from .policy import build_policy_radar
+from .scoring import score_potential_stocks
 
 # Tags that are structural/index/regional noise rather than actionable themes
 EXCLUDE_CONCEPT_TAGS = {
@@ -420,6 +421,7 @@ def build_daily_report(
     cctv_rows: list[dict[str, Any]] | None = None,
     gov_rows: list[dict[str, Any]] | None = None,
     flash_rows: list[dict[str, Any]] | None = None,
+    fund_flow_map: dict[str, dict[str, Any]] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -494,6 +496,19 @@ def build_daily_report(
         concepts = _filter_concepts(c_info.get("concepts") or [])
         main_biz = str(c_info.get("main_business") or "").strip()
 
+        # Capital flow fields (Sina MoneyFlow)
+        ff_info = (fund_flow_map or {}).get(code) or {}
+        ff_day = ff_info.get("day") or {}
+        ff_source = str(ff_info.get("source") or "none")
+        main_net_amt = _safe_float(ff_day.get("main_net"))
+        super_net_amt = _safe_float(ff_day.get("super_net"))
+        large_net_amt = _safe_float(ff_day.get("large_net"))
+        small_net_amt = _safe_float(ff_day.get("small_net"))
+        main_net_pct = round(_safe_float(ff_day.get("main_pct")), 2)
+        super_net_pct = round(_safe_float(ff_day.get("super_pct")), 2)
+        main_net_5d = _safe_float(ff_info.get("main_net_5d"))
+        pos_days_5d = _safe_int(ff_info.get("pos_days_5d"))
+
         seal_to_mv = round(seal_amount / circ_mv * 100.0, 2) if circ_mv > 0 else 0.0
         seal_to_amt = round(seal_amount / turnover_amount * 100.0, 2) if turnover_amount > 0 else 0.0
 
@@ -536,6 +551,15 @@ def build_daily_report(
             seal_session=session,
             intraday_source=intra_source,
             intraday_bars=plot_bars,
+            main_net_amount=main_net_amt,
+            super_net_amount=super_net_amt,
+            large_net_amount=large_net_amt,
+            small_net_amount=small_net_amt,
+            main_net_pct=main_net_pct,
+            super_net_pct=super_net_pct,
+            main_net_5d=main_net_5d,
+            pos_flow_days_5d=pos_days_5d,
+            flow_source=ff_source,
         )
         st.process_summary = build_process_summary(st)
         zt_stocks.append(st)
@@ -702,6 +726,9 @@ def build_daily_report(
         zt_stocks=zt_stocks,
     )
 
+    # 5.7 Multi-factor potential-stock scoring
+    score_potential_stocks(zt_stocks, theme_clusters, policy_signals)
+
     # 6. Market sentiment KPIs
     zt_count = len(zt_stocks)
     zb_count = len(zb_stocks)
@@ -745,6 +772,9 @@ def build_daily_report(
         lhb_inst_net_total=sum(x.inst_net_amount for x in lhb_stocks),
         policy_count=len(policy_items),
         policy_s_count=sum(1 for p in policy_items if p.level == "S级·高层定调"),
+        zt_main_net_total=sum(s.main_net_amount for s in zt_stocks),
+        zt_super_net_total=sum(s.super_net_amount for s in zt_stocks),
+        zt_pos_flow_count=sum(1 for s in zt_stocks if s.main_net_amount > 0),
     )
 
     return DailyResearchReport(

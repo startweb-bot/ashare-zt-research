@@ -162,6 +162,21 @@ class StockZTDetail:
     lhb_buy_seats: list[LHBSeat] = field(default_factory=list)
     lhb_sell_seats: list[LHBSeat] = field(default_factory=list)
 
+    # Capital flow (新浪特大单/大单/中单/小单) & multi-factor potential score
+    main_net_amount: float = 0.0  # 主力净流入 = 特大单 + 大单 (元)
+    super_net_amount: float = 0.0  # 特大单净流入 (元)
+    large_net_amount: float = 0.0  # 大单净流入 (元)
+    small_net_amount: float = 0.0  # 小单净流入 (元)
+    main_net_pct: float = 0.0  # 主力净占比 (%)
+    super_net_pct: float = 0.0  # 特大单净占比 (%)
+    main_net_5d: float = 0.0  # 近5日主力累计净流入 (元)
+    pos_flow_days_5d: int = 0  # 近5日主力净流入天数
+    flow_source: str = ""  # sina / none
+    potential_score: float = 0.0  # 多因子综合潜力分 (0-100)
+    potential_tier: str = ""  # 连板核心卡位 / 低位首板抢筹 / 机构逻辑驱动 / 高位风向标 / 普通观察 / 风险警示
+    potential_highlights: list[str] = field(default_factory=list)
+    potential_risks: list[str] = field(default_factory=list)
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         return d
@@ -265,6 +280,9 @@ class MarketSentiment:
     lhb_inst_net_total: float = 0.0  # 上榜股机构合计净买额
     policy_count: int = 0  # 当期捕获国家政策与要闻数
     policy_s_count: int = 0  # S级高层定调数量
+    zt_main_net_total: float = 0.0  # 涨停池主力合计净流入 (元)
+    zt_super_net_total: float = 0.0  # 涨停池特大单合计净流入 (元)
+    zt_pos_flow_count: int = 0  # 主力净流入涨停家数
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

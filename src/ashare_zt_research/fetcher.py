@@ -502,6 +502,112 @@ class AShareFetcher:
             self._write_json_cache(cache_path, results)
         return results
 
+    # ------------------------------------------------------------------
+    # Individual Stock Capital Flow (Sina MoneyFlow: 特大单/大单/中单/小单 + 5日累计)
+    # ------------------------------------------------------------------
+    def fetch_stock_fund_flow(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch historical daily capital flow (特大单/大单/中单/小单) from Sina Finance."""
+        c = str(code).zfill(6)
+        date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "fund_flow" / f"{c}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict):
+            return cached
+
+        market = code_to_market(c).lower()
+        sym = f"{market}{c}"
+        url = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_lscjfb"
+        headers = {
+            "User-Agent": DEFAULT_HEADERS["User-Agent"],
+            "Referer": "https://finance.sina.com.cn/",
+        }
+        empty = {
+            "code": c,
+            "source": "none",
+            "day": None,
+            "main_net_5d": 0.0,
+            "super_net_5d": 0.0,
+            "pos_days_5d": 0,
+        }
+
+        for attempt in range(2):
+            try:
+                if self.request_delay > 0:
+                    time.sleep(min(self.request_delay, 0.1))
+                r = self._session.get(
+                    url,
+                    params={"page": "1", "num": "12", "sort": "opendate", "asc": "0", "daima": sym},
+                    headers=headers,
+                    timeout=self.timeout,
+                )
+                r.raise_for_status()
+                data = r.json()
+                if not isinstance(data, list) or not data:
+                    return empty
+
+                rows: list[dict[str, Any]] = []
+                for it in data:
+                    d = str(it.get("opendate", ""))[:10]
+                    if not d or d > date_dash:
+                        continue
+                    r0 = float(it.get("r0") or 0.0)
+                    r1 = float(it.get("r1") or 0.0)
+                    r2 = float(it.get("r2") or 0.0)
+                    r3 = float(it.get("r3") or 0.0)
+                    tot = r0 + r1 + r2 + r3
+                    r0_net = float(it.get("r0_net") or 0.0)
+                    r1_net = float(it.get("r1_net") or 0.0)
+                    r2_net = float(it.get("r2_net") or 0.0)
+                    r3_net = float(it.get("r3_net") or 0.0)
+                    main_net = r0_net + r1_net
+                    rows.append(
+                        {
+                            "date": d,
+                            "main_net": round(main_net, 2),
+                            "super_net": round(r0_net, 2),
+                            "large_net": round(r1_net, 2),
+                            "mid_net": round(r2_net, 2),
+                            "small_net": round(r3_net, 2),
+                            "main_pct": round(main_net / tot * 100.0, 2) if tot > 0 else 0.0,
+                            "super_pct": round(r0_net / tot * 100.0, 2) if tot > 0 else 0.0,
+                        }
+                    )
+
+                day_row = next((x for x in rows if x["date"] == date_dash), None)
+                recent5 = rows[:5]
+                res = {
+                    "code": c,
+                    "source": "sina" if day_row else "none",
+                    "day": day_row,
+                    "main_net_5d": round(sum(x["main_net"] for x in recent5), 2),
+                    "super_net_5d": round(sum(x["super_net"] for x in recent5), 2),
+                    "pos_days_5d": sum(1 for x in recent5 if x["main_net"] > 0),
+                }
+                if day_row is not None:
+                    self._write_json_cache(cache_path, res)
+                return res
+            except Exception:
+                if attempt == 0:
+                    time.sleep(0.5)
+        return empty
+
+    def fetch_batch_fund_flow(self, codes: list[str], date_yyyymmdd: str) -> dict[str, dict[str, Any]]:
+        """Concurrently fetch Sina daily capital flow for a list of stock codes."""
+        flow_map: dict[str, dict[str, Any]] = {}
+        uniq_codes = list(dict.fromkeys(str(c).zfill(6) for c in codes))
+        if not uniq_codes:
+            return flow_map
+
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            futures = {pool.submit(self.fetch_stock_fund_flow, c, date_yyyymmdd): c for c in uniq_codes}
+            for fut in as_completed(futures):
+                c = futures[fut]
+                try:
+                    flow_map[c] = fut.result()
+                except Exception:
+                    flow_map[c] = {"code": c, "source": "none", "day": None, "main_net_5d": 0.0, "super_net_5d": 0.0, "pos_days_5d": 0}
+        return flow_map
+
     def fetch_stock_concepts(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
         """Fetch precise concept tags & main business description from Eastmoney F10."""
         c = str(code).zfill(6)

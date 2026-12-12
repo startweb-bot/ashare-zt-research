@@ -90,6 +90,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="跳过国家政策、新闻联播与财经快讯监测",
     )
     parser.add_argument(
+        "--no-fund-flow",
+        action="store_true",
+        help="跳过新浪个股主力/特大单资金流向拉取",
+    )
+    parser.add_argument(
         "--lhb-extra-limit",
         type=int,
         default=20,
@@ -132,6 +137,18 @@ def _send_optional_webhooks(report: DailyResearchReport, html_name: str, pages_u
     if s.lhb_count:
         lines.append(
             f"• 龙虎榜：{s.lhb_count} 只上榜（涨停 {s.zt_on_lhb_count} 只），机构净买 {format_yuan(s.lhb_inst_net_total)}；焦点：{top_lhb}"
+        )
+    if s.zt_pos_flow_count:
+        pot_top = "、".join(
+            [
+                f"{st.name}({st.potential_score:.0f}分)"
+                for st in sorted(report.zt_stocks, key=lambda x: (-x.potential_score, -x.main_net_amount))
+                if st.potential_tier not in ("风险警示", "高位风向标")
+            ][:3]
+        )
+        lines.append(
+            f"• 涨停主力净流入 {format_yuan(s.zt_main_net_total)}（特大单 {format_yuan(s.zt_super_net_total)}）"
+            + (f"｜潜力观察：{pot_top}" if pot_top else "")
         )
     if report.policy_signals:
         pol_str = "、".join(
@@ -249,6 +266,14 @@ def main(argv: list[str] | None = None) -> int:
     concepts_ok = sum(1 for v in concepts_map.values() if v.get("concepts"))
     print(f"    涨停补全完成：分时轨迹 {intraday_ok}/{len(batch_items)} 只｜精准概念 {concepts_ok}/{len(batch_items)} 只")
 
+    # Individual stock capital flow (Sina MoneyFlow)
+    fund_flow_map: dict[str, dict] = {}
+    if not args.no_fund_flow:
+        print(f"    正在拉取 {len(batch_items)} 只涨停股的主力/特大单资金流向（含近5日累计）...")
+        fund_flow_map = fetcher.fetch_batch_fund_flow([c for c, _ in batch_items], date_yyyymmdd)
+        ff_ok = sum(1 for v in fund_flow_map.values() if v.get("day"))
+        print(f"    资金流向补全完成：{ff_ok}/{len(batch_items)} 只")
+
     # Batch LHB top-5 seats: all ZT stocks on LHB + top N non-ZT LHB stocks by abs(net buy)
     lhb_seats_map: dict[str, dict] = {}
     if not args.no_lhb and lhb_df is not None and not lhb_df.empty:
@@ -299,6 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         cctv_rows=cctv_rows,
         gov_rows=gov_rows,
         flash_rows=flash_rows,
+        fund_flow_map=fund_flow_map,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -359,6 +385,20 @@ def main(argv: list[str] | None = None) -> int:
         print("\n🐉 龙虎榜涨停焦点 Top 5:")
         for item in [x for x in report.lhb_stocks if x.is_zt_today][:5]:
             print(f"  - {item.name}({item.code}) [{item.chip_verdict}]: {item.lhb_summary}")
+
+    if report.zt_stocks:
+        ranked_pot = sorted(report.zt_stocks, key=lambda x: (-x.potential_score, -x.main_net_amount))
+        print(
+            f"\n💰 涨停池主力资金合计: {format_yuan(s.zt_main_net_total)} "
+            f"(特大单 {format_yuan(s.zt_super_net_total)}, 净流入 {s.zt_pos_flow_count}/{s.zt_count}只)"
+        )
+        print("⭐ 多因子潜力观察 Top 5（客观量化复盘参考，非投资建议）:")
+        for st in ranked_pot[:5]:
+            print(
+                f"  - [{st.potential_score:.0f}分|{st.potential_tier}] {st.name}({st.code}) {st.zt_stats_label} "
+                f"| 主力{format_yuan(st.main_net_amount)}({st.main_net_pct:+.1f}%) / 5日{format_yuan(st.main_net_5d)} "
+                f"| {' / '.join(st.potential_highlights[:3])}"
+            )
 
     if report.policy_signals:
         print(f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条）:")

@@ -107,8 +107,15 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
       <div class="kpi"><div class="l">最高连板</div><div class="v up">{{ latest.max_boards }}连板</div></div>
       <div class="kpi"><div class="l">昨涨停均涨</div><div class="v {{ 'up' if latest.prev_zt_avg_pct >= 0 else 'down' }}">{{ "%+.2f"|format(latest.prev_zt_avg_pct) }}%</div></div>
       <div class="kpi"><div class="l">龙虎榜(涨停上榜)</div><div class="v blue">{{ latest.lhb_count }} ({{ latest.zt_on_lhb_count }})</div></div>
+      <div class="kpi"><div class="l">涨停主力净流入</div><div class="v up">{{ latest.zt_main_net_str or '-' }}</div></div>
       <div class="kpi"><div class="l">国家政策(S级)</div><div class="v amber">{{ latest.policy_count or 0 }} ({{ latest.policy_s_count or 0 }})</div></div>
     </div>
+    {% if latest.top_potentials %}
+    <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
+      <strong>多因子潜力观察 Top 4：</strong>
+      {% for pt in latest.top_potentials %}<span class="pill pill-up">{{ pt }}</span>{% endfor %}
+    </div>
+    {% endif %}
     {% if latest.top_policy_sectors %}
     <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
       <strong>政策共振方向：</strong>
@@ -131,8 +138,9 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
             <th>最高连板</th>
             <th>昨涨停均涨</th>
             <th>龙虎榜(涨停)</th>
+            <th>涨停主力净流</th>
             <th>核心题材主线 Top 3</th>
-            <th>政策共振焦点</th>
+            <th>潜力观察 Top 2</th>
             <th>报告</th>
           </tr>
         </thead>
@@ -146,8 +154,9 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
             <td class="up">{{ r.max_boards }}板</td>
             <td class="{{ 'up' if r.prev_zt_avg_pct >= 0 else 'down' }}">{{ "%+.2f"|format(r.prev_zt_avg_pct) }}%</td>
             <td>{{ r.lhb_count }} ({{ r.zt_on_lhb_count }})</td>
+            <td class="up"><strong>{{ r.zt_main_net_str or '-' }}</strong></td>
             <td>{% for t in r.top_themes %}<span class="pill">{{ t }}</span>{% endfor %}</td>
-            <td>{% for ps in (r.top_policy_sectors or [])[:2] %}<span class="pill" style="background:var(--amber-soft);color:var(--amber);">{{ ps }}</span>{% endfor %}</td>
+            <td>{% for pt in (r.top_potentials or [])[:2] %}<span class="pill pill-up">{{ pt }}</span>{% endfor %}</td>
             <td><a class="row-link" href="{{ r.report_href }}">打开报告 →</a></td>
           </tr>
           {% endfor %}
@@ -206,6 +215,11 @@ def update_pages_site(
         f"{ps.sector}({len(ps.matched_zt_codes)}涨停)" if ps.matched_zt_codes else ps.sector
         for ps in report.policy_signals[:3]
     ]
+    top_potentials = [
+        f"{st.name}({st.potential_score:.0f}分·{st.zt_stats_label})"
+        for st in sorted(report.zt_stocks, key=lambda x: (-x.potential_score, -x.main_net_amount))
+        if st.potential_tier not in ("风险警示", "高位风向标")
+    ][:4]
 
     entries[report.trade_date] = {
         "trade_date": report.trade_date,
@@ -220,6 +234,8 @@ def update_pages_site(
         "lhb_count": s.lhb_count,
         "zt_on_lhb_count": s.zt_on_lhb_count,
         "lhb_inst_net_str": format_yuan(s.lhb_inst_net_total),
+        "zt_main_net_str": format_yuan(s.zt_main_net_total) if s.zt_pos_flow_count else "",
+        "top_potentials": top_potentials,
         "policy_count": s.policy_count,
         "policy_s_count": s.policy_s_count,
         "top_policy_sectors": top_policy_sectors,

@@ -251,6 +251,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="topbar-actions">
       <div class="tab-bar">
         <button class="tab-btn active" data-tab="overview">总览与题材主线</button>
+        <button class="tab-btn" data-tab="potential-tab">潜力观察榜 &amp; 资金流向</button>
         <button class="tab-btn" data-tab="policy-tab">国家政策雷达 ({{ sentiment.policy_count }})</button>
         <button class="tab-btn" data-tab="zt-table">涨停明细与过程 ({{ sentiment.zt_count }})</button>
         <button class="tab-btn" data-tab="lhb-table">龙虎榜资金 ({{ sentiment.lhb_count }})</button>
@@ -299,6 +300,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="kpi-val c-amber">{{ sentiment.lhb_count }} / {{ sentiment.zt_on_lhb_count }}</div>
       <div class="kpi-sub">上榜机构净买 {{ lhb_inst_net_str }}</div>
     </div>
+    <div class="kpi-card">
+      <div class="kpi-label">涨停池主力净流入</div>
+      <div class="kpi-val {{ 'c-up' if sentiment.zt_main_net_total >= 0 else 'c-down' }}">{{ zt_main_net_str }}</div>
+      <div class="kpi-sub">特大单 {{ zt_super_net_str }} ｜ 净入 {{ sentiment.zt_pos_flow_count }}/{{ sentiment.zt_count }}只</div>
+    </div>
   </div>
 
   <!-- TAB 1: Overview -->
@@ -332,6 +338,57 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="panel">
       <div class="panel-title">所属行业分布（Top 12）<small>东方财富行业分类</small></div>
       <div id="industryChart"></div>
+    </div>
+  </section>
+
+  <!-- TAB 1.2: Potential Screening & Capital Flow -->
+  <section id="tab-potential-tab" class="hidden">
+    <div class="panel">
+      <div class="panel-title">多因子潜力观察分组 <small>综合主力/特大单资金(30) + 封板质量(25) + 龙虎榜筹码(20) + 题材政策共振(15) + 换手健康度(10)，仅供参考非投资建议</small></div>
+      <div class="theme-grid" id="potentialTierGrid"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">涨停股主力资金流向与潜力评分排行 <small>数据来源：新浪特大单/大单资金流（含近5日累计），点击任意行看 1 分钟分时与龙虎榜</small></div>
+      <div class="filter-bar">
+        <input type="text" id="potSearch" placeholder="搜索代码 / 名称 / 题材 / 亮点 / 风险..." />
+        <select id="potTierFilter">
+          <option value="">全部观察分层</option>
+          <option value="连板核心卡位">连板核心卡位</option>
+          <option value="低位首板抢筹">低位首板抢筹</option>
+          <option value="机构逻辑驱动">机构逻辑驱动</option>
+          <option value="高位风向标">高位风向标</option>
+          <option value="普通观察">普通观察</option>
+          <option value="风险警示">风险警示</option>
+        </select>
+        <select id="potSortSelect">
+          <option value="potential_score">按综合潜力分排序</option>
+          <option value="main_net_amount">按当日主力净流入排序</option>
+          <option value="main_net_pct">按主力净占比排序</option>
+          <option value="super_net_amount">按特大单净流入排序</option>
+          <option value="main_net_5d">按近5日主力累计排序</option>
+        </select>
+        <span id="potFilterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="center">综合分</th>
+              <th class="center">分层</th>
+              <th class="center">股票</th>
+              <th class="center">连板 / 形态</th>
+              <th>主归属题材</th>
+              <th class="num">主力净流入</th>
+              <th class="num">主力占比</th>
+              <th class="num">特大单净流入</th>
+              <th class="num">近5日主力 (天数)</th>
+              <th class="num">封单 / 换手</th>
+              <th>核心亮点与风险提示</th>
+            </tr>
+          </thead>
+          <tbody id="potTbody"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -408,7 +465,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <th class="center sortable" data-key="first_seal_time">首封 / 末封 ↕</th>
               <th class="center sortable" data-key="break_count">炸板 ↕</th>
               <th class="num sortable" data-key="seal_amount">封单 / 占流值 ↕</th>
+              <th class="num sortable" data-key="main_net_amount">主力 / 5日净流 ↕</th>
               <th class="num sortable" data-key="turnover_amount">成交 / 换手 ↕</th>
+              <th class="center sortable" data-key="potential_score">潜力分 ↕</th>
               <th>涨停过程文字复盘</th>
             </tr>
           </thead>
@@ -589,7 +648,7 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     const target = btn.dataset.tab;
-    ["overview", "policy-tab", "zt-table", "lhb-table", "zb-table", "dt-table", "prev-table"].forEach(id => {
+    ["overview", "potential-tab", "policy-tab", "zt-table", "lhb-table", "zb-table", "dt-table", "prev-table"].forEach(id => {
       document.getElementById("tab-" + id).classList.toggle("hidden", id !== target);
     });
   });
@@ -847,8 +906,15 @@ function renderZtTable() {
         <div style="font-size:11px;color:var(--text-muted);">占流 ${s.seal_to_mv_pct.toFixed(2)}%</div>
       </td>
       <td class="num">
+        <div class="${s.main_net_amount >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${s.flow_source === 'sina' ? fmtYuan(s.main_net_amount) : '-'}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${s.flow_source === 'sina' ? '5日 ' + fmtYuan(s.main_net_5d) : ''}</div>
+      </td>
+      <td class="num">
         <div>${fmtYuan(s.turnover_amount)}</div>
         <div style="font-size:11px;color:var(--text-muted);">换 ${s.turnover_rate.toFixed(1)}%</div>
+      </td>
+      <td class="center">
+        <span class="pill ${s.potential_score >= 70 ? 'pill-up' : (s.potential_score >= 55 ? 'pill-blue' : 'pill-gray')}">${Number(s.potential_score||0).toFixed(0)}</span>
       </td>
       <td class="proc-cell">${esc(s.process_summary)}</td>
     </tr>
@@ -865,62 +931,96 @@ document.querySelectorAll("#ztTable th.sortable").forEach(th => {
     if (sortKey === k) sortAsc = !sortAsc;
     else { sortKey = k; sortAsc = (k === "first_seal_time"); }
     renderZtTable();
+  });
+});
+renderZtTable();
 
-// Render LHB Table
-function seatRoleBadge(role, tag) {
-  const txt = tag || role;
-  if (role === "机构") return `<span class="pill pill-purple">${esc(txt)}</span>`;
-  if (role === "北向") return `<span class="pill pill-blue">${esc(txt)}</span>`;
-  if (role === "知名游资") return `<span class="pill pill-up">${esc(txt)}</span>`;
-  if (role === "量化") return `<span class="pill pill-amber">${esc(txt)}</span>`;
-  if (role === "拉萨散户") return `<span class="pill pill-gray" style="color:var(--down);">${esc(txt)}</span>`;
-  return "";
+// Render Potential Screening & Capital Flow Tab
+function tierPill(t) {
+  if (t === "连板核心卡位") return `<span class="pill pill-up">${esc(t)}</span>`;
+  if (t === "低位首板抢筹") return `<span class="pill pill-blue">${esc(t)}</span>`;
+  if (t === "机构逻辑驱动") return `<span class="pill pill-purple">${esc(t)}</span>`;
+  if (t === "高位风向标" || t === "风险警示") return `<span class="pill pill-amber">${esc(t)}</span>`;
+  return `<span class="pill pill-gray">${esc(t || '普通观察')}</span>`;
 }
 
-function verdictPill(v) {
-  if (!v) return "";
-  if (v.includes("合力") || v.includes("机构主导") || v.includes("游资主封")) return `<span class="pill pill-up">${esc(v)}</span>`;
-  if (v.includes("拉萨") || v.includes("出货") || v.includes("净卖")) return `<span class="pill pill-amber">${esc(v)}</span>`;
-  return `<span class="pill pill-blue">${esc(v)}</span>`;
+function renderPotentialTierCards() {
+  const tiers = [
+    ["连板核心卡位", "2～4连板资金强承接 + 主线共振"],
+    ["低位首板抢筹", "首板主力/特大单高占比启动"],
+    ["机构逻辑驱动", "龙虎榜机构席位大额净买入"],
+    ["高位风向标", "5连板及以上情绪锚（防分歧）"],
+    ["风险警示", "主力净流出或拉萨高占比接盘"],
+  ];
+  const grid = document.getElementById("potentialTierGrid");
+  grid.innerHTML = tiers.map(([tierName, desc]) => {
+    const items = REPORT_DATA.zt_stocks
+      .filter(s => s.potential_tier === tierName)
+      .sort((a, b) => (b.potential_score - a.potential_score) || (b.main_net_amount - a.main_net_amount));
+    const chips = items.slice(0, 8).map(s => `
+      <div class="stock-chip" onclick="openStockModal('${s.code}')">
+        <span class="nm">${esc(s.name)}</span>
+        <span class="pill ${s.potential_score >= 70 ? 'pill-up' : 'pill-blue'}" style="font-size:10.5px;">${Number(s.potential_score||0).toFixed(0)}分</span>
+        <span class="meta">${esc(s.zt_stats_label)} · 主力${s.flow_source==='sina'?fmtYuan(s.main_net_amount):'-'}</span>
+      </div>
+    `).join("");
+    return `<div class="theme-card">
+      <div class="theme-head">
+        <div class="theme-name">${tierPill(tierName)} <span class="pill pill-gray">${items.length}只</span></div>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
+      <div class="chip-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无符合标的</span>'}</div>
+    </div>`;
+  }).join("");
 }
 
-function renderLhbTable() {
-  const q = (document.getElementById("lhbSearch").value || "").trim().toLowerCase();
-  const f = document.getElementById("lhbFilter").value;
-  const rows = (REPORT_DATA.lhb_stocks || []).filter(x => {
-    if (f === "zt" && !x.is_zt_today) return false;
-    if (f === "inst_buy" && !(x.inst_net_amount > 0)) return false;
-    if (f === "hot" && !(x.buy_seats || []).some(s => s.role === "知名游资" || s.role === "量化")) return false;
-    if (f === "lasa" && !(x.lasa_buy_ratio_pct >= 30)) return false;
+function renderPotentialTable() {
+  const q = (document.getElementById("potSearch").value || "").trim().toLowerCase();
+  const tf = document.getElementById("potTierFilter").value;
+  const sk = document.getElementById("potSortSelect").value;
+  let rows = REPORT_DATA.zt_stocks.filter(s => {
+    if (tf && s.potential_tier !== tf) return false;
     if (q) {
-      const seatNames = [...(x.buy_seats||[]), ...(x.sell_seats||[])].map(s => s.name + " " + s.tag).join(" ");
-      const hay = [x.code, x.name, x.chip_verdict, x.lhb_summary, ...(x.reasons||[]), ...(x.seat_tags||[]), seatNames].join(" ").toLowerCase();
+      const hay = [s.code, s.name, s.primary_theme, s.industry, s.potential_tier, ...(s.potential_highlights||[]), ...(s.potential_risks||[])].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
-  document.getElementById("lhbFilterCount").textContent = `显示 ${rows.length} / ${(REPORT_DATA.lhb_stocks||[]).length} 只`;
-  document.getElementById("lhbTbody").innerHTML = rows.map(x => `
-    <tr onclick="openLhbOrStockModal('${x.code}')">
-      <td><strong>${esc(x.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(x.code)}</span></td>
-      <td class="center">${x.is_zt_today ? '<span class="pill pill-up">今日涨停</span>' : '<span class="pill pill-gray">非涨停</span>'}</td>
-      <td class="num ${x.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(x.pct_chg)}</td>
-      <td class="num ${x.lhb_net_amount >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${fmtYuan(x.lhb_net_amount)}</td>
-      <td class="num ${x.inst_net_amount > 0 ? 'c-up' : (x.inst_net_amount < 0 ? 'c-down' : '')}">${(x.buy_seats && x.buy_seats.length) ? fmtYuan(x.inst_net_amount) : '-'}</td>
-      <td class="num ${x.north_net_amount > 0 ? 'c-up' : (x.north_net_amount < 0 ? 'c-down' : '')}">${(x.buy_seats && x.buy_seats.length) ? fmtYuan(x.north_net_amount) : '-'}</td>
-      <td class="center ${x.lasa_buy_ratio_pct >= 30 ? 'c-amber' : ''}">${(x.buy_seats && x.buy_seats.length) ? x.lasa_buy_ratio_pct.toFixed(0) + '%' : '-'}</td>
-      <td class="center">${verdictPill(x.chip_verdict)}</td>
-      <td class="proc-cell">${esc(x.lhb_summary)}</td>
-      <td style="font-size:11.5px;color:var(--text-muted);max-width:210px;">${esc((x.reasons||[]).join("；"))}</td>
-    </tr>
-  `).join("");
+  rows.sort((a, b) => (b[sk] - a[sk]) || (b.main_net_amount - a.main_net_amount));
+  document.getElementById("potFilterCount").textContent = `显示 ${rows.length} / ${REPORT_DATA.zt_stocks.length} 只`;
+  document.getElementById("potTbody").innerHTML = rows.map(s => {
+    const hiHtml = (s.potential_highlights || []).map(h => `<span class="pill pill-blue" style="margin:1px 2px;">${esc(h)}</span>`).join("");
+    const rkHtml = (s.potential_risks || []).map(r => `<span class="pill pill-amber" style="margin:1px 2px;">⚠ ${esc(r)}</span>`).join("");
+    return `<tr onclick="openStockModal('${s.code}')">
+      <td class="center"><strong style="font-size:15px;" class="${s.potential_score >= 70 ? 'c-up' : 'c-blue'}">${Number(s.potential_score||0).toFixed(0)}</strong></td>
+      <td class="center">${tierPill(s.potential_tier)}</td>
+      <td class="center">
+        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}</div>
+      </td>
+      <td class="center">
+        <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(s.seal_pattern)} · ${esc(s.first_seal_time.slice(0,5))}</div>
+      </td>
+      <td><div style="font-weight:600;">${esc(s.primary_theme)}</div><div style="font-size:11px;color:var(--text-muted);">${esc(s.industry)}</div></td>
+      <td class="num ${s.main_net_amount >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${s.flow_source==='sina' ? fmtYuan(s.main_net_amount) : '-'}</td>
+      <td class="num ${s.main_net_pct >= 0 ? 'c-up' : 'c-down'}">${s.flow_source==='sina' ? fmtPct(s.main_net_pct) : '-'}</td>
+      <td class="num ${s.super_net_amount >= 0 ? 'c-up' : 'c-down'}">${s.flow_source==='sina' ? fmtYuan(s.super_net_amount) : '-'}</td>
+      <td class="num">
+        <div class="${s.main_net_5d >= 0 ? 'c-up' : 'c-down'}">${s.flow_source==='sina' ? fmtYuan(s.main_net_5d) : '-'}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${s.flow_source==='sina' ? '5日' + s.pos_flow_days_5d + '天净入' : ''}</div>
+      </td>
+      <td class="num"><div>${fmtYuan(s.seal_amount)}</div><div style="font-size:11px;color:var(--text-muted);">换 ${s.turnover_rate.toFixed(1)}%</div></td>
+      <td style="max-width:300px;">${hiHtml}${rkHtml}</td>
+    </tr>`;
+  }).join("");
 }
-document.getElementById("lhbSearch").addEventListener("input", renderLhbTable);
-document.getElementById("lhbFilter").addEventListener("change", renderLhbTable);
-renderLhbTable();
-  });
+["potSearch", "potTierFilter", "potSortSelect"].forEach(id => {
+  document.getElementById(id).addEventListener("input", renderPotentialTable);
+  document.getElementById(id).addEventListener("change", renderPotentialTable);
 });
-renderZtTable();
+renderPotentialTierCards();
+renderPotentialTable();
 
 // Render LHB Table
 function seatRoleBadge(role, tag) {
@@ -1086,21 +1186,27 @@ function openStockModal(code) {
     <span class="pill pill-up">${esc(s.zt_stats_label)}</span>
     <span class="pill pill-blue">${esc(s.primary_theme)}</span>
     ${patternPill(s.seal_pattern)}
+    ${tierPill(s.potential_tier)}
+    <span class="pill pill-up">潜力分 ${Number(s.potential_score||0).toFixed(0)}</span>
     ${s.on_lhb ? verdictPill(s.lhb_verdict) : ''}
   `;
   document.getElementById("mSub").textContent =
     `${s.market} · ${s.board_type} ｜ 所属行业：${s.industry} ｜ 昨收 ${s.pre_close.toFixed(2)} → 收盘 ${s.close_price.toFixed(2)}（+${s.pct_chg.toFixed(2)}%）`;
-  document.getElementById("mSummary").innerHTML = `<strong>涨停过程复盘：</strong>${esc(s.process_summary)}`;
+  const hiTxt = (s.potential_highlights||[]).join(" · ");
+  const rkTxt = (s.potential_risks||[]).join(" · ");
+  document.getElementById("mSummary").innerHTML =
+    `<strong>涨停过程复盘：</strong>${esc(s.process_summary)}` +
+    (hiTxt ? `<div style="margin-top:5px;font-size:12px;"><strong>多因子亮点：</strong>${esc(hiTxt)}${rkTxt ? ' ｜ <span class="c-amber"><strong>风控提示：</strong>' + esc(rkTxt) + '</span>' : ''}</div>` : "");
 
   const kpis = [
     ["开盘竞价", fmtPct(s.open_pct), s.open_pct >= 0 ? "c-up" : "c-down"],
     ["盘中最低", fmtPct(s.intraday_low_pct), s.intraday_low_pct >= 0 ? "c-up" : "c-down"],
-    ["首次封板", s.first_seal_time, "c-up"],
-    ["最后封板", s.last_seal_time, ""],
+    ["首次 / 末封", `${s.first_seal_time.slice(0,5)} / ${s.last_seal_time.slice(0,5)}`, "c-up"],
     ["炸板次数", s.break_count + " 次", s.break_count >= 2 ? "c-amber" : ""],
+    ["主力净流入", s.flow_source==='sina' ? `${fmtYuan(s.main_net_amount)} (${fmtPct(s.main_net_pct)})` : "-", s.main_net_amount >= 0 ? "c-up" : "c-down"],
+    ["特大单 / 5日主力", s.flow_source==='sina' ? `${fmtYuan(s.super_net_amount)} / ${fmtYuan(s.main_net_5d)}` : "-", s.main_net_5d >= 0 ? "c-up" : "c-down"],
     ["收盘封单", fmtYuan(s.seal_amount) + ` (${s.seal_to_mv_pct.toFixed(2)}%)`, "c-blue"],
-    ["全天成交", fmtYuan(s.turnover_amount) + ` (换${s.turnover_rate.toFixed(1)}%)`, ""],
-    ["流通市值", fmtYuan(s.circulating_mv), ""],
+    ["成交 / 换手", fmtYuan(s.turnover_amount) + ` (${s.turnover_rate.toFixed(1)}%)`, ""],
   ];
   document.getElementById("mKpis").innerHTML = kpis.map(([l, v, cls]) =>
     `<div class="dk-box"><div class="l">${l}</div><div class="v ${cls}">${esc(v)}</div></div>`
@@ -1128,59 +1234,6 @@ function filterByConcept(concept) {
   document.getElementById("boardFilter").value = "";
   document.getElementById("searchInput").value = concept;
   renderZtTable();
-
-// Render LHB Table
-function seatRoleBadge(role, tag) {
-  const txt = tag || role;
-  if (role === "机构") return `<span class="pill pill-purple">${esc(txt)}</span>`;
-  if (role === "北向") return `<span class="pill pill-blue">${esc(txt)}</span>`;
-  if (role === "知名游资") return `<span class="pill pill-up">${esc(txt)}</span>`;
-  if (role === "量化") return `<span class="pill pill-amber">${esc(txt)}</span>`;
-  if (role === "拉萨散户") return `<span class="pill pill-gray" style="color:var(--down);">${esc(txt)}</span>`;
-  return "";
-}
-
-function verdictPill(v) {
-  if (!v) return "";
-  if (v.includes("合力") || v.includes("机构主导") || v.includes("游资主封")) return `<span class="pill pill-up">${esc(v)}</span>`;
-  if (v.includes("拉萨") || v.includes("出货") || v.includes("净卖")) return `<span class="pill pill-amber">${esc(v)}</span>`;
-  return `<span class="pill pill-blue">${esc(v)}</span>`;
-}
-
-function renderLhbTable() {
-  const q = (document.getElementById("lhbSearch").value || "").trim().toLowerCase();
-  const f = document.getElementById("lhbFilter").value;
-  const rows = (REPORT_DATA.lhb_stocks || []).filter(x => {
-    if (f === "zt" && !x.is_zt_today) return false;
-    if (f === "inst_buy" && !(x.inst_net_amount > 0)) return false;
-    if (f === "hot" && !(x.buy_seats || []).some(s => s.role === "知名游资" || s.role === "量化")) return false;
-    if (f === "lasa" && !(x.lasa_buy_ratio_pct >= 30)) return false;
-    if (q) {
-      const seatNames = [...(x.buy_seats||[]), ...(x.sell_seats||[])].map(s => s.name + " " + s.tag).join(" ");
-      const hay = [x.code, x.name, x.chip_verdict, x.lhb_summary, ...(x.reasons||[]), ...(x.seat_tags||[]), seatNames].join(" ").toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-  document.getElementById("lhbFilterCount").textContent = `显示 ${rows.length} / ${(REPORT_DATA.lhb_stocks||[]).length} 只`;
-  document.getElementById("lhbTbody").innerHTML = rows.map(x => `
-    <tr onclick="openLhbOrStockModal('${x.code}')">
-      <td><strong>${esc(x.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(x.code)}</span></td>
-      <td class="center">${x.is_zt_today ? '<span class="pill pill-up">今日涨停</span>' : '<span class="pill pill-gray">非涨停</span>'}</td>
-      <td class="num ${x.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(x.pct_chg)}</td>
-      <td class="num ${x.lhb_net_amount >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${fmtYuan(x.lhb_net_amount)}</td>
-      <td class="num ${x.inst_net_amount > 0 ? 'c-up' : (x.inst_net_amount < 0 ? 'c-down' : '')}">${(x.buy_seats && x.buy_seats.length) ? fmtYuan(x.inst_net_amount) : '-'}</td>
-      <td class="num ${x.north_net_amount > 0 ? 'c-up' : (x.north_net_amount < 0 ? 'c-down' : '')}">${(x.buy_seats && x.buy_seats.length) ? fmtYuan(x.north_net_amount) : '-'}</td>
-      <td class="center ${x.lasa_buy_ratio_pct >= 30 ? 'c-amber' : ''}">${(x.buy_seats && x.buy_seats.length) ? x.lasa_buy_ratio_pct.toFixed(0) + '%' : '-'}</td>
-      <td class="center">${verdictPill(x.chip_verdict)}</td>
-      <td class="proc-cell">${esc(x.lhb_summary)}</td>
-      <td style="font-size:11.5px;color:var(--text-muted);max-width:210px;">${esc((x.reasons||[]).join("；"))}</td>
-    </tr>
-  `).join("");
-}
-document.getElementById("lhbSearch").addEventListener("input", renderLhbTable);
-document.getElementById("lhbFilter").addEventListener("change", renderLhbTable);
-renderLhbTable();
 }
 
 function renderDetailIntradayChart(s) {
@@ -1345,6 +1398,8 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
         total_seal_str=format_yuan(report.sentiment.total_zt_seal),
         total_turnover_str=format_yuan(report.sentiment.total_zt_turnover),
         lhb_inst_net_str=format_yuan(report.sentiment.lhb_inst_net_total),
+        zt_main_net_str=format_yuan(report.sentiment.zt_main_net_total),
+        zt_super_net_str=format_yuan(report.sentiment.zt_super_net_total),
         cctv_date=report.cctv_date,
         payload_json=payload_json,
     )
