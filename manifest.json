@@ -1,5 +1,145 @@
 [
   {
+    "trade_date": "2026-12-11",
+    "zt_count": 57,
+    "zb_count": 15,
+    "dt_count": 6,
+    "seal_rate_pct": 79.17,
+    "max_boards": 5,
+    "lianban_count": 15,
+    "prev_zt_avg_pct": 2.19,
+    "promotion_rate_pct": 25.42,
+    "lhb_count": 65,
+    "zt_on_lhb_count": 25,
+    "lhb_inst_net_str": "1.61亿",
+    "policy_count": 40,
+    "policy_s_count": 11,
+    "top_policy_sectors": [
+      "国企改革与市值管理(10涨停)",
+      "高端制造与轨交机器人(10涨停)",
+      "生物制造与医药健康(6涨停)"
+    ],
+    "top_themes": [
+      "央国企改革(17)",
+      "DeepSeek概念(8)",
+      "电商概念(7)"
+    ],
+    "report_href": "reports/zt_report_20261211.html",
+    "updated_at": "2026-12-12 18:51:41 CST"
+  },
+  {
+    "trade_date": "2026-12-10",
+    "zt_count": 59,
+    "zb_count": 30,
+    "dt_count": 1,
+    "seal_rate_pct": 66.29,
+    "max_boards": 4,
+    "lianban_count": 13,
+    "prev_zt_avg_pct": 2.82,
+    "promotion_rate_pct": 24.53,
+    "lhb_count": 61,
+    "zt_on_lhb_count": 23,
+    "lhb_inst_net_str": "2.62亿",
+    "policy_count": 40,
+    "policy_s_count": 7,
+    "top_policy_sectors": [
+      "国企改革与市值管理(10涨停)",
+      "高端制造与轨交机器人(10涨停)",
+      "对外开放与跨境贸易(9涨停)"
+    ],
+    "top_themes": [
+      "文娱消费(6)",
+      "新零售(6)",
+      "小米概念(5)"
+    ],
+    "report_href": "reports/zt_report_20261210.html",
+    "updated_at": "2026-12-12 18:50:55 CST"
+  },
+  {
+    "trade_date": "2026-12-09",
+    "zt_count": 53,
+    "zb_count": 21,
+    "dt_count": 7,
+    "seal_rate_pct": 71.62,
+    "max_boards": 5,
+    "lianban_count": 15,
+    "prev_zt_avg_pct": 0.87,
+    "promotion_rate_pct": 13.89,
+    "lhb_count": 59,
+    "zt_on_lhb_count": 22,
+    "lhb_inst_net_str": "-4.18亿",
+    "policy_count": 26,
+    "policy_s_count": 9,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "对外开放与跨境贸易(10涨停)",
+      "“两重”基建与电力新能源(10涨停)"
+    ],
+    "top_themes": [
+      "网络安全(9)",
+      "新材料(8)",
+      "人形机器人(7)"
+    ],
+    "report_href": "reports/zt_report_20261209.html",
+    "updated_at": "2026-12-12 18:50:08 CST"
+  },
+  {
+    "trade_date": "2026-12-08",
+    "zt_count": 108,
+    "zb_count": 25,
+    "dt_count": 4,
+    "seal_rate_pct": 81.2,
+    "max_boards": 4,
+    "lianban_count": 13,
+    "prev_zt_avg_pct": 3.51,
+    "promotion_rate_pct": 25.49,
+    "lhb_count": 64,
+    "zt_on_lhb_count": 24,
+    "lhb_inst_net_str": "4530万",
+    "policy_count": 23,
+    "policy_s_count": 8,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "对外开放与跨境贸易(10涨停)",
+      "国企改革与市值管理(10涨停)"
+    ],
+    "top_themes": [
+      "央国企改革(32)",
+      "光伏概念(14)",
+      "人形机器人(13)"
+    ],
+    "report_href": "reports/zt_report_20261208.html",
+    "updated_at": "2026-12-12 18:49:36 CST"
+  },
+  {
+    "trade_date": "2026-12-07",
+    "zt_count": 51,
+    "zb_count": 23,
+    "dt_count": 42,
+    "seal_rate_pct": 68.92,
+    "max_boards": 4,
+    "lianban_count": 10,
+    "prev_zt_avg_pct": 1.66,
+    "promotion_rate_pct": 27.03,
+    "lhb_count": 73,
+    "zt_on_lhb_count": 19,
+    "lhb_inst_net_str": "-2494万",
+    "policy_count": 23,
+    "policy_s_count": 8,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "扩内需 / “两新”促消费(10涨停)",
+      "国企改革与市值管理(10涨停)"
+    ],
+    "top_themes": [
+      "电商概念(9)",
+      "央国企改革(7)",
+      "鸿蒙概念(6)"
+    ],
+    "report_href": "reports/zt_report_20261207.html",
+    "updated_at": "2026-12-12 18:48:31 CST"
+  },
+  {
     "trade_date": "2026-12-04",
     "zt_count": 37,
     "zb_count": 27,
