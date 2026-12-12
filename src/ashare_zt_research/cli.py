@@ -15,10 +15,8 @@ from .analyzer import build_daily_report, format_yuan
 from .exporter_excel import export_excel
 from .exporter_html import export_html
 from .exporter_pages import update_pages_site
-from .fetcher import AShareFetcher
+from .fetcher import AShareFetcher, now_cst
 from .models import DailyResearchReport
-
-CST = timezone(timedelta(hours=8))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -35,7 +33,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--today-only",
         action="store_true",
-        help="仅针对北京时间今日执行（用于定时任务：若今日休市/无数据则安全跳过并返回 0）",
+        help="自动定位最近一个已收盘的有效交易日（兼容旧参数，严格按北京时间 15:30 收盘门槛，不再错标非交易日）",
+    )
+    parser.add_argument(
+        "--skip-if-exists",
+        action="store_true",
+        help="若 --site-dir 的 manifest.json 中该交易日已存在且龙虎榜数据完整，则跳过本次重复运行并返回 0",
     )
     parser.add_argument(
         "--out-dir",
@@ -173,17 +176,30 @@ def main(argv: list[str] | None = None) -> int:
         max_workers=max(1, args.workers),
     )
 
-    if args.today_only and not args.date:
-        date_yyyymmdd = datetime.now(CST).strftime("%Y%m%d")
-    else:
-        try:
-            date_yyyymmdd = fetcher.resolve_trade_date(args.date)
-        except Exception as exc:
-            print(f"[error] {exc}", file=sys.stderr)
-            return 1
+    try:
+        date_yyyymmdd = fetcher.resolve_trade_date(args.date, require_closed=True)
+    except Exception as exc:
+        print(f"[error] {exc}", file=sys.stderr)
+        return 1
 
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
-    print(f"==> 开始调研 A 股涨停与龙虎榜复盘数据：{date_dash}")
+    print(f"==> 目标已收盘交易日：{date_dash}（当前北京时间：{now_cst().strftime('%Y-%m-%d %H:%M:%S')}）")
+
+    # Idempotency check for scheduled / safety-net runs
+    if args.skip_if_exists and args.site_dir is not None:
+        manifest_path = Path(args.site_dir) / "manifest.json"
+        if manifest_path.exists():
+            try:
+                existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+                matched = next((x for x in existing if str(x.get("trade_date")) == date_dash), None)
+                if matched and (args.no_lhb or int(matched.get("lhb_count") or 0) > 0):
+                    print(
+                        f"[skip] {date_dash} 报告已存在且数据完整（涨停 {matched.get('zt_count')} 只 / "
+                        f"龙虎榜 {matched.get('lhb_count')} 只），跳过重复生成。"
+                    )
+                    return 0
+            except Exception:
+                pass
 
     zt_df = fetcher.fetch_zt_pool(date_yyyymmdd, allow_empty=args.today_only)
     if zt_df.empty:

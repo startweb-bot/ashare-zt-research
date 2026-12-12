@@ -8,7 +8,7 @@ from typing import Any
 
 import pandas as pd
 
-from .fetcher import code_to_board_type, code_to_market, format_hhmmss
+from .fetcher import code_to_board_type, code_to_market, format_hhmmss, now_cst
 from .lhb import analyze_lhb_chip_structure, parse_lhb_seats
 from .models import (
     DailyResearchReport,
@@ -749,7 +749,7 @@ def build_daily_report(
 
     return DailyResearchReport(
         trade_date=date_dash,
-        generated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        generated_at=now_cst().strftime("%Y-%m-%d %H:%M:%S CST"),
         sentiment=sentiment,
         zt_stocks=zt_stocks,
         zb_stocks=zb_stocks,

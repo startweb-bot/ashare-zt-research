@@ -11,6 +11,7 @@ from typing import Any
 from jinja2 import Template
 
 from .analyzer import format_yuan
+from .fetcher import now_cst
 from .models import DailyResearchReport
 
 INDEX_TEMPLATE = r"""<!DOCTYPE html>
@@ -242,7 +243,7 @@ def update_pages_site(
     index_html = tpl.render(
         latest=records[0] if records else None,
         records=records,
-        updated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        updated_at=now_cst().strftime("%Y-%m-%d %H:%M:%S CST"),
     )
     index_path = site / "index.html"
     index_path.write_text(index_html, encoding="utf-8")

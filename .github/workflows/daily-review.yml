@@ -2,12 +2,14 @@ name: Daily A-Share ZT & LHB Research
 
 on:
   schedule:
-    # 北京时间 周一至周五 17:40（UTC 09:40），等待 16:30-17:30 龙虎榜数据发布完成
-    - cron: "40 9 * * 1-5"
+    # 北京时间 周一至周五 18:17（UTC 10:17，避开整点队列拥堵，等待龙虎榜出齐）
+    - cron: "17 10 * * 1-5"
+    # 北京时间 周二至周六 08:23（UTC 00:23，幂等兜底：若前一日调度延迟或龙虎榜漏抓则自动补齐，已完整则跳过）
+    - cron: "23 0 * * 2-6"
   workflow_dispatch:
     inputs:
       date:
-        description: "可选：指定交易日 (YYYYMMDD 或 YYYY-MM-DD)，留空自动定位最近交易日"
+        description: "可选：指定交易日 (YYYYMMDD 或 YYYY-MM-DD)，留空自动定位最近一个已收盘交易日"
         required: false
         default: ""
 
@@ -17,6 +19,9 @@ permissions:
 concurrency:
   group: daily-zt-research
   cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
 
 jobs:
   daily-review:
@@ -55,7 +60,7 @@ jobs:
           DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            uv run zt-research --today-only --site-dir site --workers 3 --refresh
+            uv run zt-research --today-only --skip-if-exists --site-dir site --workers 3 --refresh
           elif [ -n "${{ inputs.date }}" ]; then
             uv run zt-research --date "${{ inputs.date }}" --site-dir site --workers 3 --refresh
           else

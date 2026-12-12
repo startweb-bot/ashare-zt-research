@@ -6,7 +6,7 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,13 @@ import pandas as pd
 import requests
 
 from .models import IntradayBar
+
+CST = timezone(timedelta(hours=8))
+
+
+def now_cst() -> datetime:
+    """Return current Beijing time (UTC+8) regardless of host OS timezone."""
+    return datetime.now(CST)
 
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -105,24 +112,103 @@ class AShareFetcher:
             encoding="utf-8",
         )
 
-    def resolve_trade_date(self, date_str: str | None = None) -> str:
-        """Normalize date string to YYYYMMDD, or find the most recent trading day with ZT data."""
+    def fetch_trade_calendar(self) -> list[str]:
+        """Fetch sorted list of official A-share trading dates (YYYY-MM-DD), cached daily."""
+        today_str = now_cst().strftime("%Y%m%d")
+        cache_path = self.cache_dir / f"trade_calendar_{today_str}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, list) and cached:
+            return cached
+
+        try:
+            fn = getattr(ak, "calendar_trade_date_hist_sina", None) or getattr(ak, "tool_trade_date_hist_sina", None)
+            if fn is not None:
+                df = fn()
+                if df is not None and not df.empty and "trade_date" in df.columns:
+                    dates = sorted(str(d)[:10] for d in df["trade_date"].tolist())
+                    self._write_json_cache(cache_path, dates)
+                    return dates
+        except Exception as exc:
+            print(f"[warn] 拉取新浪交易日历失败，将使用工作日回退判定: {exc}")
+        return []
+
+    def fetch_em_latest_qdate(self) -> str:
+        """Query Eastmoney ZT pool endpoint for its official latest trading date (YYYYMMDD)."""
+        today_str = now_cst().strftime("%Y%m%d")
+        try:
+            r = self._session.get(
+                "https://push2ex.eastmoney.com/getTopicZTPool",
+                params={
+                    "ut": "7eea3edcaed734bea9cbfc24409ed989",
+                    "dpt": "wz.ztzt",
+                    "Pageindex": "0",
+                    "pagesize": "1",
+                    "sort": "fbt:asc",
+                    "date": today_str,
+                },
+                timeout=self.timeout,
+            )
+            r.raise_for_status()
+            qdate = str((r.json().get("data") or {}).get("qdate") or "").strip()
+            if len(qdate) == 8 and qdate.isdigit():
+                return qdate
+        except Exception:
+            pass
+        return ""
+
+    def resolve_trade_date(self, date_str: str | None = None, require_closed: bool = True) -> str:
+        """Resolve a valid closed A-share trading date (YYYYMMDD) aligned strictly to Beijing time (UTC+8).
+
+        - If `date_str` is given: validates format and rejects non-trading days (weekends/holidays)
+          so Eastmoney's silent fallback can never mislabel a previous trading day as a holiday.
+        - If `date_str` is omitted: returns the latest *closed* trading day in Beijing time
+          (today only if today is a trading day AND current CST time >= 15:30; otherwise previous trading day).
+        """
+        cal = self.fetch_trade_calendar()
+        cal_set = set(cal)
+        now = now_cst()
+        today_dash = now.strftime("%Y-%m-%d")
+        after_close = (now.hour > 15) or (now.hour == 15 and now.minute >= 30)
+
         if date_str:
             cleaned = re.sub(r"\D", "", date_str)
             if len(cleaned) != 8:
                 raise ValueError(f"日期格式无效: {date_str}，请使用 YYYYMMDD 或 YYYY-MM-DD")
+            dash = f"{cleaned[:4]}-{cleaned[4:6]}-{cleaned[6:8]}"
+            if cal_set and dash not in cal_set:
+                raise ValueError(f"{dash} 为非交易日（周末或法定节假日），已拒绝拉取以避免东财接口错位返回前一日数据。")
+            if dash > today_dash or (require_closed and dash == today_dash and not after_close):
+                raise ValueError(
+                    f"{dash} 尚未收盘（当前北京时间 {now.strftime('%Y-%m-%d %H:%M')}），请待 15:30 收盘后再调研当日数据。"
+                )
             return cleaned
 
-        cur = datetime.now()
+        # Auto-resolve latest closed trading day in Beijing time
+        if cal:
+            candidates = [d for d in cal if (d <= today_dash if after_close else d < today_dash)]
+            if candidates:
+                resolved = candidates[-1].replace("-", "")
+                # Double-check against Eastmoney's qdate if we think today just closed
+                if resolved == now.strftime("%Y%m%d"):
+                    qdate = self.fetch_em_latest_qdate()
+                    if qdate and qdate < resolved:
+                        resolved = qdate
+                return resolved
+
+        # Fallback if calendar failed: check Eastmoney qdate + weekday gate
+        qdate = self.fetch_em_latest_qdate()
+        if qdate:
+            q_dash = f"{qdate[:4]}-{qdate[4:6]}-{qdate[6:8]}"
+            if q_dash < today_dash or after_close:
+                return qdate
+
+        cur = now if after_close else (now - timedelta(days=1))
         for offset in range(12):
-            candidate = (cur - timedelta(days=offset)).strftime("%Y%m%d")
-            # Skip weekends quickly
-            if (cur - timedelta(days=offset)).weekday() >= 5:
+            dt = cur - timedelta(days=offset)
+            if dt.weekday() >= 5:
                 continue
-            df = self.fetch_zt_pool(candidate, allow_empty=True)
-            if not df.empty:
-                return candidate
-        raise RuntimeError("未能自动定位最近一个有效交易日，请通过 --date 显式指定日期。")
+            return dt.strftime("%Y%m%d")
+        raise RuntimeError("未能自动定位最近一个已收盘的有效交易日，请通过 --date 显式指定日期。")
 
     def _fetch_pool_with_cache(
         self,
@@ -281,7 +367,7 @@ class AShareFetcher:
 
         end_dt = datetime.strptime(date_yyyymmdd, "%Y%m%d")
         # Include weekend policies if target date is recent (e.g., Friday run on weekend)
-        today_dt = datetime.now()
+        today_dt = now_cst().replace(tzinfo=None)
         upper_dt = end_dt + timedelta(days=2) if (today_dt - end_dt).days <= 3 else end_dt
         start_str = (end_dt - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
         upper_str = upper_dt.strftime("%Y-%m-%d")
@@ -359,7 +445,7 @@ class AShareFetcher:
             return cached
 
         end_dt = datetime.strptime(date_yyyymmdd, "%Y%m%d")
-        today_dt = datetime.now()
+        today_dt = now_cst().replace(tzinfo=None)
         upper_dt = end_dt + timedelta(days=2) if (today_dt - end_dt).days <= 3 else end_dt
         start_str = (end_dt - timedelta(days=1)).strftime("%Y-%m-%d")
         upper_str = upper_dt.strftime("%Y-%m-%d")
