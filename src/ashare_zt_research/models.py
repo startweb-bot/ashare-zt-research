@@ -123,6 +123,35 @@ class TopHolder:
 
 
 @dataclass
+class IndexQuote:
+    """Daily quote for a major A-share benchmark index."""
+
+    symbol: str  # sh000001 / sz399001 / sz399006 / sh000688
+    name: str
+    close: float
+    pct_chg: float
+    amount: float  # 成交额 (元)
+    prev_amount: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class MarketOverview:
+    """Broad A-share market benchmark backdrop for the trading day."""
+
+    indices: list[IndexQuote] = field(default_factory=list)
+    total_market_amount: float = 0.0  # 沪深两市总成交额 (元)
+    prev_market_amount: float = 0.0  # 昨日沪深两市总成交额 (元)
+    amount_delta: float = 0.0  # 较昨日放缩量 (元)
+    amount_delta_pct: float = 0.0  # 较昨日放缩量 (%)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class StockZTDetail:
     """Comprehensive limit-up record for one stock on a given trading day."""
 
@@ -210,6 +239,35 @@ class StockZTDetail:
     upcoming_unlock_ratio_pct: float = 0.0  # 解禁占总股本比例 (%)
     upcoming_unlock_type: str = ""  # 解禁股份类型
     unlock_warning: bool = False  # 是否触发解禁排雷预警
+
+    # Technical trend, breakout & severe anomaly regulatory redline (260d qfq K-line)
+    ma_status: str = ""  # 多头排列 / 站上MA20与MA60 / 站上MA20 / 空头反抽
+    breakout_60d: bool = False
+    breakout_250d: bool = False
+    drawdown_250d_pct: float = 0.0  # 距250日高点回撤 (%, <=0)
+    gain_10d_pct: float = 0.0  # 近10交易日累计涨幅 (%)
+    gain_30d_pct: float = 0.0  # 近30交易日累计涨幅 (%)
+    anomaly_warning: bool = False  # 逼近严重异动红线预警
+
+    # Margin financing (两融杠杆资金)
+    is_margin_target: bool = False
+    margin_balance: float = 0.0  # 融资余额 (元)
+    margin_net_buy: float = 0.0  # 当日融资净买入 (元)
+    margin_buy_ratio_pct: float = 0.0  # 融资买入占当日成交比 (%)
+
+    # Fundamentals & recent 15-day key announcements (F10 OperationsRequired)
+    fin_report_type: str = ""  # e.g. 2026三季报
+    revenue_yoy_pct: float | None = None
+    profit_yoy_pct: float | None = None
+    deduct_profit_yoy_pct: float | None = None
+    net_profit: float | None = None  # 归母净利润 (元)
+    pe_ttm: float | None = None
+    pb: float | None = None
+    roe_pct: float | None = None
+    is_loss_making: bool = False
+    ann_tags: list[str] = field(default_factory=list)  # 减持计划 / 并购重组 / 回购增持 / 异动核查 / 监管问询
+    ann_highlights: list[str] = field(default_factory=list)  # 近15日重要公告标题
+    reduce_warning: bool = False  # 近期存在减持/立案/监管利空公告
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -328,6 +386,7 @@ class DailyResearchReport:
 
     trade_date: str  # YYYY-MM-DD
     generated_at: str
+    market_overview: MarketOverview
     sentiment: MarketSentiment
     zt_stocks: list[StockZTDetail]
     zb_stocks: list[ZhaBanStock]

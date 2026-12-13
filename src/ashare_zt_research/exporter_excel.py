@@ -642,5 +642,87 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_sh.auto_filter.ref = f"A1:{get_column_letter(len(sh_headers))}{len(report.zt_stocks) + 1}"
     _apply_table_widths(ws_sh, [6, 10, 12, 11, 24, 13, 15, 15, 15, 15, 12, 12, 12, 12, 12, 34, 38])
 
+    # ------------------------------------------------------------------
+    # Sheet 10: 趋势两融与财务公告
+    # ------------------------------------------------------------------
+    ws_tf = wb.create_sheet("趋势两融与财务公告")
+    tf_headers = [
+        "序号",
+        "代码",
+        "名称",
+        "涨停统计",
+        "均线格局",
+        "60日/250日新高",
+        "距250日高点(%)",
+        "10日涨幅(%)",
+        "30日涨幅(%)",
+        "异动红线预警",
+        "两融标的",
+        "融资余额(亿)",
+        "融资净买(万)",
+        "财报期",
+        "营收同比(%)",
+        "净利同比(%)",
+        "PE-TTM",
+        "PB",
+        "近15日公告标签",
+        "关键公告摘要",
+    ]
+    ws_tf.append(tf_headers)
+    _style_header_row(ws_tf, 1, len(tf_headers))
+    for i, st in enumerate(report.zt_stocks, start=1):
+        bo_txt = "250日新高" if st.breakout_250d else ("60日新高" if st.breakout_60d else "")
+        ws_tf.append(
+            [
+                i,
+                st.code,
+                st.name,
+                st.zt_stats_label,
+                st.ma_status,
+                bo_txt,
+                st.drawdown_250d_pct,
+                st.gain_10d_pct,
+                st.gain_30d_pct,
+                "⚠️逼近红线" if st.anomaly_warning else "",
+                "是" if st.is_margin_target else "否",
+                round(st.margin_balance / 1e8, 2) if st.is_margin_target else "",
+                round(st.margin_net_buy / 1e4, 1) if st.is_margin_target else "",
+                st.fin_report_type,
+                st.revenue_yoy_pct if st.revenue_yoy_pct is not None else "",
+                st.profit_yoy_pct if st.profit_yoy_pct is not None else "",
+                st.pe_ttm if st.pe_ttm is not None else "",
+                st.pb if st.pb is not None else "",
+                "、".join(st.ann_tags),
+                "；".join(st.ann_highlights[:2]),
+            ]
+        )
+        r_i = i + 1
+        ws_tf.row_dimensions[r_i].height = 30
+        for c_i in range(1, len(tf_headers) + 1):
+            cell = ws_tf.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (5, 19, 20) else "center",
+                vertical="center",
+                wrap_text=(c_i in (19, 20)),
+            )
+        if st.breakout_250d:
+            ws_tf.cell(row=r_i, column=6).font = RED_FONT
+        if st.anomaly_warning:
+            ws_tf.cell(row=r_i, column=10).font = AMBER_FONT
+            ws_tf.cell(row=r_i, column=10).fill = AMBER_BG
+        if st.is_margin_target and st.margin_net_buy != 0:
+            ws_tf.cell(row=r_i, column=13).font = RED_FONT if st.margin_net_buy > 0 else GREEN_FONT
+        if st.is_loss_making:
+            ws_tf.cell(row=r_i, column=16).font = GREEN_FONT
+        if st.reduce_warning:
+            ws_tf.cell(row=r_i, column=19).font = RED_FONT
+            ws_tf.cell(row=r_i, column=19).fill = RED_BG
+
+    ws_tf.freeze_panes = "E2"
+    ws_tf.auto_filter.ref = f"A1:{get_column_letter(len(tf_headers))}{len(report.zt_stocks) + 1}"
+    _apply_table_widths(ws_tf, [6, 10, 12, 11, 14, 13, 13, 12, 12, 13, 9, 13, 13, 12, 12, 12, 10, 8, 22, 42])
+
     wb.save(out)
     return out

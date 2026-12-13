@@ -159,14 +159,60 @@ def score_potential_stocks(
                 f"解禁预警:{s.upcoming_unlock_date}({s.upcoming_unlock_days}天后)解禁{s.upcoming_unlock_ratio_pct:.1f}%",
             )
 
+        # 7. Technical trend, breakout & severe anomaly regulatory redline
+        if s.breakout_250d:
+            score += 5.0
+            highlights.append("创250日新高")
+        elif s.breakout_60d:
+            score += 3.0
+            highlights.append("突破60日新高")
+
+        if s.ma_status == "多头排列":
+            score += 3.0
+        elif s.ma_status == "空头反抽":
+            score -= 3.0
+            risks.append("均线空头反抽")
+
+        if s.anomaly_warning:
+            score -= 6.0
+            risks.append(f"逼近异动红线(10日{s.gain_10d_pct:+.0f}%/30日{s.gain_30d_pct:+.0f}%)")
+
+        # 8. Margin financing (两融杠杆资金共振)
+        if s.is_margin_target:
+            if s.margin_net_buy >= 3.0e7:
+                score += 3.0
+                highlights.append(f"融资净买{_fmt_yuan(s.margin_net_buy)}")
+            elif s.margin_net_buy <= -3.0e7:
+                score -= 2.0
+                risks.append(f"融资净偿还{_fmt_yuan(abs(s.margin_net_buy))}")
+
+        # 9. Fundamentals & 15-day key announcements
+        if "并购重组" in s.ann_tags:
+            score += 4.0
+            highlights.append("公告:并购重组")
+        elif "回购增持" in s.ann_tags:
+            score += 2.0
+            highlights.append("公告:回购增持")
+
+        if not s.is_loss_making and s.profit_yoy_pct is not None and s.profit_yoy_pct >= 30.0:
+            score += 3.0
+            highlights.append(f"净利增+{s.profit_yoy_pct:.0f}%")
+        elif s.is_loss_making:
+            risks.append("最新财报亏损")
+
+        if s.reduce_warning:
+            score -= 8.0
+            risks.insert(0, "近期减持/监管利空公告")
+
         score = max(0.0, min(100.0, round(score, 1)))
         s.potential_score = score
-        s.potential_highlights = highlights[:6]
-        s.potential_risks = risks[:4]
+        s.potential_highlights = highlights[:7]
+        s.potential_risks = risks[:5]
 
         # Tier classification
         if (
             s.unlock_warning
+            or s.reduce_warning
             or (has_flow and s.main_net_amount < 0)
             or (s.on_lhb and ("拉萨" in s.lhb_verdict or "出货" in s.lhb_verdict))
         ):

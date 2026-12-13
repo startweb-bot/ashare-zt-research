@@ -263,6 +263,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- Market Benchmark Strip -->
+  {% if market_overview.indices %}
+  <div class="panel" style="padding:11px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:18px;">
+      {% for ix in market_overview.indices %}
+      <div style="display:flex;align-items:baseline;gap:6px;">
+        <span style="font-size:12.5px;color:var(--text-muted);font-weight:600;">{{ ix.name }}</span>
+        <strong style="font-size:15px;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%.2f"|format(ix.close) }}</strong>
+        <span style="font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%+.2f"|format(ix.pct_chg) }}%</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% if market_overview.total_market_amount > 0 %}
+    <div style="font-size:12.5px;color:var(--text-muted);">
+      沪深总成交 <strong style="color:var(--text);font-size:14px;">{{ market_amount_str }}</strong>
+      <span class="{{ 'c-up' if market_overview.amount_delta >= 0 else 'c-down' }}" style="font-weight:600;margin-left:4px;">({{ market_delta_str }})</span>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
   <!-- KPI Strip -->
   <div class="kpi-grid">
     <div class="kpi-card">
@@ -615,6 +636,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="detail-kpis" id="mShKpis" style="margin-bottom:8px;"></div>
       <div class="table-wrap"><table style="font-size:11.5px;"><thead><tr><th class="center">#</th><th>前十大流通股东名称</th><th class="center">股东性质</th><th class="num">占流通股%</th><th class="center">持股变动</th></tr></thead><tbody id="mTopHoldersBody"></tbody></table></div>
     </div>
+    <div id="mTechFinSection" class="hidden" style="margin-bottom:14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+        <div style="font-size:13px;font-weight:700;">趋势突破 · 两融杠杆 · 财务与近15日关键公告</div>
+        <div id="mTfMeta" style="font-size:12px;color:var(--text-muted);"></div>
+      </div>
+      <div id="mAnnAlertBanner" class="summary-box hidden" style="background:var(--up-soft);border-left-color:var(--up);color:var(--up);margin-bottom:8px;"></div>
+      <div class="detail-kpis" id="mTfKpis" style="margin-bottom:8px;"></div>
+      <div id="mAnnList" style="font-size:12px;color:var(--text-muted);line-height:1.6;"></div>
+    </div>
     <div style="margin-bottom:10px;">
       <div style="font-size:12px;color:var(--text-muted);font-weight:600;">精准概念标签（点击可在明细表中按该概念筛选）</div>
       <div class="concept-tags" id="mConcepts"></div>
@@ -890,8 +920,8 @@ function renderZtTable() {
   document.getElementById("ztTbody").innerHTML = rows.map(s => `
     <tr onclick="openStockModal('${s.code}')">
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}</div>
+        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
         <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>
@@ -1004,8 +1034,8 @@ function renderPotentialTable() {
       <td class="center"><strong style="font-size:15px;" class="${s.potential_score >= 70 ? 'c-up' : 'c-blue'}">${Number(s.potential_score||0).toFixed(0)}</strong></td>
       <td class="center">${tierPill(s.potential_tier)}</td>
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}${s.real_free_mv ? ' · 实流' + fmtYuan(s.real_free_mv) : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">减持</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}${s.real_free_mv ? ' · 实流' + fmtYuan(s.real_free_mv) : ''}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
         <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>
@@ -1183,6 +1213,7 @@ function openLhbOrStockModal(code) {
   document.getElementById("mChartSvgWrap").innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;">该标的当日未封死涨停，下方为完整龙虎榜买卖前五席位拆解</div>`;
   fillLhbModalSection(x);
   document.getElementById("mShareholderSection").classList.add("hidden");
+  document.getElementById("mTechFinSection").classList.add("hidden");
   document.getElementById("mConcepts").innerHTML = `<span style="color:var(--text-muted);font-size:12px;">—</span>`;
   document.getElementById("mBiz").textContent = (x.reasons || []).join("；") || "—";
   modal.classList.add("open");
@@ -1233,6 +1264,50 @@ function fillShareholderSection(s) {
   }).join("");
 }
 
+function fillTechFinSection(s) {
+  const sec = document.getElementById("mTechFinSection");
+  if (!s || (!s.ma_status && !s.fin_report_type && !s.is_margin_target && !(s.ann_highlights||[]).length)) {
+    sec.classList.add("hidden");
+    return;
+  }
+  sec.classList.remove("hidden");
+  document.getElementById("mTfMeta").textContent =
+    `财报期：${s.fin_report_type || '-'} ｜ ${s.is_margin_target ? '两融标的' : '非两融标的'}`;
+
+  const ab = document.getElementById("mAnnAlertBanner");
+  const alerts = [];
+  if (s.reduce_warning) alerts.push("近期发布减持计划/监管利空公告，注意接力风险");
+  if (s.anomaly_warning) alerts.push(`逼近严重异动红线（10日${fmtPct(s.gain_10d_pct)} / 30日${fmtPct(s.gain_30d_pct)}），防停牌核查`);
+  if (alerts.length) {
+    ab.classList.remove("hidden");
+    ab.innerHTML = `<strong>⚠️ 交易风控预警：</strong>` + esc(alerts.join("；"));
+  } else {
+    ab.classList.add("hidden");
+  }
+
+  const posTxt = s.breakout_250d ? "创250日新高" : (s.breakout_60d ? "突破60日新高" : `距年高 ${Number(s.drawdown_250d_pct||0).toFixed(1)}%`);
+  const fmtOpt = (v, suf="%") => (v === null || v === undefined) ? "-" : (Number(v) >= 0 && suf==="%" ? "+" : "") + Number(v).toFixed(1) + suf;
+  const kpis = [
+    ["均线 / 突破", `${s.ma_status || '-'} · ${posTxt}`, s.breakout_250d ? "c-up" : (s.ma_status === "空头反抽" ? "c-amber" : "")],
+    ["10日 / 30日涨幅", `${fmtPct(s.gain_10d_pct)} / ${fmtPct(s.gain_30d_pct)}`, s.anomaly_warning ? "c-amber" : ""],
+    ["融资净买 / 余额", s.is_margin_target ? `${fmtYuan(s.margin_net_buy)} / ${fmtYuan(s.margin_balance)}` : "非两融", s.margin_net_buy > 0 ? "c-up" : (s.margin_net_buy < 0 ? "c-down" : "")],
+    ["营收 / 净利同比", `${fmtOpt(s.revenue_yoy_pct)} / ${fmtOpt(s.profit_yoy_pct)}`, s.is_loss_making ? "c-down" : ((s.profit_yoy_pct||0) >= 30 ? "c-up" : "")],
+    ["PE-TTM / PB / ROE", `${s.pe_ttm ?? '-'} / ${s.pb ?? '-'} / ${s.roe_pct !== null && s.roe_pct !== undefined ? s.roe_pct + '%' : '-'}`, s.is_loss_making ? "c-amber" : ""],
+  ];
+  document.getElementById("mTfKpis").innerHTML = kpis.map(([l, v, cls]) =>
+    `<div class="dk-box"><div class="l">${l}</div><div class="v ${cls}" style="font-size:13px;">${esc(v)}</div></div>`
+  ).join("");
+
+  const tagPills = (s.ann_tags || []).map(t => {
+    const cls = (t === "减持计划" || t === "监管问询" || t === "严重异动") ? "pill-up" : ((t === "并购重组" || t === "回购增持" || t === "业绩催化") ? "pill-blue" : "pill-gray");
+    return `<span class="pill ${cls}" style="margin-right:4px;">${esc(t)}</span>`;
+  }).join("");
+  const annLines = (s.ann_highlights || []).map(a => `<div>• ${esc(a)}</div>`).join("");
+  document.getElementById("mAnnList").innerHTML = (tagPills || annLines)
+    ? `<div style="margin-bottom:4px;">${tagPills}</div>${annLines}`
+    : `<span>近 15 日无重大减持/重组/异动类公告</span>`;
+}
+
 function openStockModal(code) {
   const s = stockByCode[code];
   if (!s) return;
@@ -1272,6 +1347,7 @@ function openStockModal(code) {
   renderDetailIntradayChart(s);
   fillLhbModalSection(lhbByCode[code]);
   fillShareholderSection(s);
+  fillTechFinSection(s);
 
   document.getElementById("mConcepts").innerHTML = (s.concepts && s.concepts.length)
     ? s.concepts.map(c => `<span class="concept-tag" onclick="filterByConcept('${esc(c)}')">${esc(c)}</span>`).join("")
@@ -1415,6 +1491,7 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
 
     payload: dict[str, Any] = {
         "trade_date": report.trade_date,
+        "market_overview": report.market_overview.to_dict(),
         "sentiment": report.sentiment.to_dict(),
         "zt_stocks": [s.to_dict() for s in report.zt_stocks],
         "zb_stocks": [z.to_dict() for z in report.zb_stocks],
@@ -1445,10 +1522,22 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
     # Safely escape </script> inside embedded JSON and forbid NaN/Infinity
     payload_json = json.dumps(payload, ensure_ascii=False, allow_nan=False).replace("</", "<\\/")
 
+    mo = report.market_overview
+    market_amount_str = (
+        f"{mo.total_market_amount / 1e12:.2f}万亿"
+        if mo.total_market_amount >= 1e12
+        else format_yuan(mo.total_market_amount)
+    )
+    delta_sign = "+" if mo.amount_delta >= 0 else "-"
+    market_delta_str = f"{delta_sign}{format_yuan(abs(mo.amount_delta))} / {mo.amount_delta_pct:+.1f}%"
+
     tpl = Template(HTML_TEMPLATE)
     html = tpl.render(
         trade_date=report.trade_date,
         generated_at=report.generated_at,
+        market_overview=mo,
+        market_amount_str=market_amount_str,
+        market_delta_str=market_delta_str,
         sentiment=report.sentiment,
         theme_count=len(report.theme_clusters),
         total_seal_str=format_yuan(report.sentiment.total_zt_seal),

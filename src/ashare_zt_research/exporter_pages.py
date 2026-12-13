@@ -108,6 +108,7 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
       <div class="kpi"><div class="l">昨涨停均涨</div><div class="v {{ 'up' if latest.prev_zt_avg_pct >= 0 else 'down' }}">{{ "%+.2f"|format(latest.prev_zt_avg_pct) }}%</div></div>
       <div class="kpi"><div class="l">龙虎榜(涨停上榜)</div><div class="v blue">{{ latest.lhb_count }} ({{ latest.zt_on_lhb_count }})</div></div>
       <div class="kpi"><div class="l">涨停主力净流入</div><div class="v up">{{ latest.zt_main_net_str or '-' }}</div></div>
+      <div class="kpi"><div class="l">沪深两市总成交</div><div class="v blue">{{ latest.market_amount_str or '-' }}</div></div>
       <div class="kpi"><div class="l">国家政策(S级)</div><div class="v amber">{{ latest.policy_count or 0 }} ({{ latest.policy_s_count or 0 }})</div></div>
     </div>
     {% if latest.top_potentials %}
@@ -221,8 +222,16 @@ def update_pages_site(
         if st.potential_tier not in ("风险警示", "高位风向标")
     ][:4]
 
+    mo = report.market_overview
+    market_amount_str = ""
+    if mo.total_market_amount >= 1e12:
+        market_amount_str = f"{mo.total_market_amount / 1e12:.2f}万亿"
+    elif mo.total_market_amount > 0:
+        market_amount_str = format_yuan(mo.total_market_amount)
+
     entries[report.trade_date] = {
         "trade_date": report.trade_date,
+        "market_amount_str": market_amount_str,
         "zt_count": s.zt_count,
         "zb_count": s.zb_count,
         "dt_count": s.dt_count,

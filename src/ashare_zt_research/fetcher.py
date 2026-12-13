@@ -771,6 +771,325 @@ class AShareFetcher:
                     sh_map[c] = {"code": c}
         return sh_map
 
+    # ------------------------------------------------------------------
+    # 1. Broad Market Overview: Major Indices & SH+SZ Total Turnover (Tencent)
+    # ------------------------------------------------------------------
+    def fetch_market_overview(self, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch major A-share indices (SH/SZ/CYB/STAR50) and SH+SZ total market turnover."""
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "market_overview.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict):
+            return cached
+
+        date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+        start_dash = (datetime.strptime(date_yyyymmdd, "%Y%m%d") - timedelta(days=30)).strftime("%Y-%m-%d")
+        benchmarks = [
+            ("sh000001", "上证指数"),
+            ("sz399001", "深证成指"),
+            ("sz399006", "创业板指"),
+            ("sh000688", "科创50"),
+        ]
+        indices: list[dict[str, Any]] = []
+        sh_sz_amt = 0.0
+        sh_sz_prev = 0.0
+
+        url = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get"
+        for sym, name in benchmarks:
+            try:
+                r = self._session.get(
+                    url,
+                    params={"param": f"{sym},day,{start_dash},{date_dash},25,"},
+                    timeout=self.timeout,
+                )
+                r.raise_for_status()
+                day_rows = ((r.json().get("data") or {}).get(sym) or {}).get("day") or []
+                valid = [row for row in day_rows if len(row) >= 6 and str(row[0])[:10] <= date_dash]
+                if not valid:
+                    continue
+                cur = valid[-1]
+                prev = valid[-2] if len(valid) >= 2 else None
+                close_p = float(cur[2])
+                prev_close = float(prev[2]) if prev else float(cur[1])
+                pct = round((close_p - prev_close) / prev_close * 100.0, 2) if prev_close > 0 else 0.0
+                # Field index 8 is amount in 万元 -> multiply by 1e4 for 元
+                amt = float(cur[8]) * 1e4 if len(cur) > 8 and cur[8] else 0.0
+                prev_amt = float(prev[8]) * 1e4 if (prev and len(prev) > 8 and prev[8]) else 0.0
+                indices.append(
+                    {
+                        "symbol": sym,
+                        "name": name,
+                        "close": round(close_p, 2),
+                        "pct_chg": pct,
+                        "amount": round(amt, 2),
+                        "prev_amount": round(prev_amt, 2),
+                    }
+                )
+                if sym in ("sh000001", "sz399001"):
+                    sh_sz_amt += amt
+                    sh_sz_prev += prev_amt
+            except Exception as exc:
+                print(f"[warn] 拉取指数 {name} ({sym}) 失败: {exc}")
+
+        delta = sh_sz_amt - sh_sz_prev
+        delta_pct = round(delta / sh_sz_prev * 100.0, 2) if sh_sz_prev > 0 else 0.0
+        result = {
+            "indices": indices,
+            "total_market_amount": round(sh_sz_amt, 2),
+            "prev_market_amount": round(sh_sz_prev, 2),
+            "amount_delta": round(delta, 2),
+            "amount_delta_pct": delta_pct,
+        }
+        if indices:
+            self._write_json_cache(cache_path, result)
+        return result
+
+    # ------------------------------------------------------------------
+    # 2. Daily K-Line Trend, Breakout & 10d/30d Anomaly Redline (Tencent qfq)
+    # ------------------------------------------------------------------
+    def fetch_stock_kline_metrics(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch 260-day forward-adjusted daily K-line from Tencent and compute trend/breakout metrics."""
+        c = str(code).zfill(6)
+        date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "kline" / f"{c}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict):
+            return cached
+
+        sym = f"{code_to_market(c).lower()}{c}"
+        url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+        empty: dict[str, Any] = {
+            "code": c,
+            "ma_status": "",
+            "breakout_60d": False,
+            "breakout_250d": False,
+            "drawdown_250d_pct": 0.0,
+            "gain_10d_pct": 0.0,
+            "gain_30d_pct": 0.0,
+        }
+
+        for attempt in range(2):
+            try:
+                if self.request_delay > 0:
+                    time.sleep(min(self.request_delay, 0.08))
+                r = self._session.get(
+                    url,
+                    params={"param": f"{sym},day,,,265,qfq"},
+                    timeout=self.timeout,
+                )
+                r.raise_for_status()
+                d_obj = (r.json().get("data") or {}).get(sym) or {}
+                raw = d_obj.get("qfqday") or d_obj.get("day") or []
+                rows = [row for row in raw if len(row) >= 5 and str(row[0])[:10] <= date_dash]
+                if len(rows) < 5:
+                    return empty
+
+                closes = [float(row[2]) for row in rows]
+                highs = [float(row[3]) for row in rows]
+                cur_close = closes[-1]
+
+                ma20 = sum(closes[-20:]) / min(20, len(closes))
+                ma60 = sum(closes[-60:]) / min(60, len(closes))
+                ma250 = sum(closes[-250:]) / min(250, len(closes))
+
+                if len(closes) >= 60 and cur_close >= ma20 >= ma60 and cur_close >= ma250:
+                    ma_status = "多头排列"
+                elif cur_close >= ma20 and cur_close >= ma60:
+                    ma_status = "站上MA20与MA60"
+                elif cur_close >= ma20:
+                    ma_status = "站上MA20"
+                else:
+                    ma_status = "空头反抽"
+
+                prev_60_high = max(highs[-61:-1]) if len(highs) >= 2 else cur_close
+                prev_250_high = max(highs[-251:-1]) if len(highs) >= 2 else cur_close
+                max_250_high = max(highs[-250:])
+                breakout_60d = len(highs) >= 25 and cur_close >= prev_60_high * 0.998
+                breakout_250d = len(highs) >= 120 and cur_close >= prev_250_high * 0.998
+                dd_250 = round((cur_close - max_250_high) / max_250_high * 100.0, 2) if max_250_high > 0 else 0.0
+
+                base_10 = closes[-11] if len(closes) >= 11 else closes[0]
+                base_30 = closes[-31] if len(closes) >= 31 else closes[0]
+                gain_10d = round((cur_close - base_10) / base_10 * 100.0, 2) if base_10 > 0 else 0.0
+                gain_30d = round((cur_close - base_30) / base_30 * 100.0, 2) if base_30 > 0 else 0.0
+
+                res = {
+                    "code": c,
+                    "ma_status": ma_status,
+                    "breakout_60d": breakout_60d,
+                    "breakout_250d": breakout_250d,
+                    "drawdown_250d_pct": dd_250,
+                    "gain_10d_pct": gain_10d,
+                    "gain_30d_pct": gain_30d,
+                }
+                self._write_json_cache(cache_path, res)
+                return res
+            except Exception:
+                if attempt == 0:
+                    time.sleep(0.4)
+        return empty
+
+    def fetch_batch_kline_metrics(self, codes: list[str], date_yyyymmdd: str) -> dict[str, dict[str, Any]]:
+        """Concurrently fetch daily K-line trend/breakout metrics for a list of stock codes."""
+        k_map: dict[str, dict[str, Any]] = {}
+        uniq_codes = list(dict.fromkeys(str(c).zfill(6) for c in codes))
+        if not uniq_codes:
+            return k_map
+
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            futures = {pool.submit(self.fetch_stock_kline_metrics, c, date_yyyymmdd): c for c in uniq_codes}
+            for fut in as_completed(futures):
+                c = futures[fut]
+                try:
+                    k_map[c] = fut.result()
+                except Exception:
+                    k_map[c] = {"code": c}
+        return k_map
+
+    # ------------------------------------------------------------------
+    # 3. Margin Financing (两融明细: Single bulk fetch from Eastmoney datacenter)
+    # ------------------------------------------------------------------
+    def fetch_margin_financing(self, date_yyyymmdd: str) -> dict[str, dict[str, Any]]:
+        """Fetch all margin-eligible stocks' financing balance & net buy for date_yyyymmdd in 1-2 calls."""
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "margin_financing.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict):
+            return cached
+
+        date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+        url = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+        margin_map: dict[str, dict[str, Any]] = {}
+        try:
+            page = 1
+            total_pages = 1
+            while page <= total_pages and page <= 12:
+                r = self._session.get(
+                    url,
+                    params={
+                        "reportName": "RPTA_WEB_RZRQ_GGMX",
+                        "columns": "SCODE,DATE,RZYE,RZMRE,RZCHE,RZJME",
+                        "filter": f"(DATE='{date_dash}')",
+                        "pageNumber": str(page),
+                        "pageSize": "500",
+                    },
+                    timeout=self.timeout,
+                )
+                r.raise_for_status()
+                res_obj = r.json().get("result") or {}
+                total_pages = int(res_obj.get("pages") or 1)
+                rows = res_obj.get("data") or []
+                for row in rows:
+                    c = str(row.get("SCODE") or "").zfill(6)
+                    if not c:
+                        continue
+                    margin_map[c] = {
+                        "rz_balance": float(row.get("RZYE") or 0.0),
+                        "rz_buy": float(row.get("RZMRE") or 0.0),
+                        "rz_repay": float(row.get("RZCHE") or 0.0),
+                        "rz_net": float(row.get("RZJME") or 0.0),
+                    }
+                page += 1
+            if margin_map:
+                self._write_json_cache(cache_path, margin_map)
+        except Exception as exc:
+            print(f"[warn] 拉取两融明细 ({date_dash}) 失败: {exc}")
+        return margin_map
+
+    # ------------------------------------------------------------------
+    # 4. Latest Quarterly Financials & Recent 15-Day Key Announcements (F10)
+    # ------------------------------------------------------------------
+    def fetch_stock_finance_and_ann(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch latest financial ratios (rev/profit YoY, PE, PB, ROE) & 15-day key announcements."""
+        c = str(code).zfill(6)
+        date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "finance_ann" / f"{c}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict):
+            return cached
+
+        em_code = f"{code_to_market(c)}{c}"
+        url = "https://emweb.securities.eastmoney.com/PC_HSF10/OperationsRequired/PageAjax"
+        empty: dict[str, Any] = {
+            "code": c,
+            "fin_report_type": "",
+            "revenue_yoy_pct": None,
+            "profit_yoy_pct": None,
+            "deduct_profit_yoy_pct": None,
+            "net_profit": None,
+            "pe_ttm": None,
+            "pb": None,
+            "roe_pct": None,
+            "announcements": [],
+        }
+
+        def _opt_float(v: Any) -> float | None:
+            if v is None or v == "" or v == "-":
+                return None
+            try:
+                return round(float(v), 2)
+            except Exception:
+                return None
+
+        for attempt in range(2):
+            try:
+                if self.request_delay > 0:
+                    time.sleep(min(self.request_delay, 0.09))
+                r = self._session.get(url, params={"code": em_code}, timeout=self.timeout)
+                r.raise_for_status()
+                data = r.json()
+                if not isinstance(data, dict):
+                    return empty
+
+                zxzb_list = data.get("zxzb") or []
+                z0 = zxzb_list[0] if zxzb_list else {}
+                hq = data.get("zxzbhq") or {}
+
+                # Filter announcements within [trade_date - 15 days, trade_date + 2 days]
+                end_dt = datetime.strptime(date_dash, "%Y-%m-%d")
+                start_str = (end_dt - timedelta(days=15)).strftime("%Y-%m-%d")
+                upper_str = (end_dt + timedelta(days=2)).strftime("%Y-%m-%d")
+                anns: list[dict[str, str]] = []
+                for a in data.get("zxgg") or []:
+                    nd = str(a.get("notice_date") or a.get("display_time") or "")[:10]
+                    title = str(a.get("title") or "").strip()
+                    if title and (not nd or start_str <= nd <= upper_str):
+                        anns.append({"date": nd, "title": title})
+
+                res = {
+                    "code": c,
+                    "fin_report_type": str(z0.get("REPORT_TYPE") or "").strip(),
+                    "revenue_yoy_pct": _opt_float(z0.get("TOTALOPERATEREVETZ")),
+                    "profit_yoy_pct": _opt_float(z0.get("PARENTNETPROFITTZ")),
+                    "deduct_profit_yoy_pct": _opt_float(z0.get("KCFJCXSYJLRTZ")),
+                    "net_profit": _opt_float(z0.get("PARENT_NETPROFIT")),
+                    "pe_ttm": _opt_float(hq.get("f164")),
+                    "pb": _opt_float(hq.get("f167")),
+                    "roe_pct": _opt_float(z0.get("ROEJQ")),
+                    "announcements": anns[:12],
+                }
+                self._write_json_cache(cache_path, res)
+                return res
+            except Exception:
+                if attempt == 0:
+                    time.sleep(0.4)
+        return empty
+
+    def fetch_batch_finance_and_ann(self, codes: list[str], date_yyyymmdd: str) -> dict[str, dict[str, Any]]:
+        """Concurrently fetch latest financials & recent announcements for a list of stock codes."""
+        fa_map: dict[str, dict[str, Any]] = {}
+        uniq_codes = list(dict.fromkeys(str(c).zfill(6) for c in codes))
+        if not uniq_codes:
+            return fa_map
+
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            futures = {pool.submit(self.fetch_stock_finance_and_ann, c, date_yyyymmdd): c for c in uniq_codes}
+            for fut in as_completed(futures):
+                c = futures[fut]
+                try:
+                    fa_map[c] = fut.result()
+                except Exception:
+                    fa_map[c] = {"code": c}
+        return fa_map
+
     def fetch_stock_concepts(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
         """Fetch precise concept tags & main business description from Eastmoney F10."""
         c = str(code).zfill(6)

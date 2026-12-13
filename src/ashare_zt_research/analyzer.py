@@ -13,8 +13,10 @@ from .lhb import analyze_lhb_chip_structure, parse_lhb_seats
 from .models import (
     DailyResearchReport,
     DieTingStock,
+    IndexQuote,
     IntradayBar,
     LHBStock,
+    MarketOverview,
     MarketSentiment,
     PreviousZTStock,
     StockZTDetail,
@@ -424,6 +426,10 @@ def build_daily_report(
     flash_rows: list[dict[str, Any]] | None = None,
     fund_flow_map: dict[str, dict[str, Any]] | None = None,
     shareholders_map: dict[str, dict[str, Any]] | None = None,
+    market_overview_raw: dict[str, Any] | None = None,
+    kline_map: dict[str, dict[str, Any]] | None = None,
+    margin_map: dict[str, dict[str, Any]] | None = None,
+    finance_ann_map: dict[str, dict[str, Any]] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -553,6 +559,62 @@ def build_daily_report(
             if (unlock_days <= 45 and unlock_ratio >= 5.0) or (unlock_days <= 15 and unlock_ratio >= 2.0):
                 unlock_warn = True
 
+        # Technical trend, breakout & severe anomaly redline (260d qfq K-line)
+        k_info = (kline_map or {}).get(code) or {}
+        ma_status = str(k_info.get("ma_status") or "")
+        breakout_60d = bool(k_info.get("breakout_60d"))
+        breakout_250d = bool(k_info.get("breakout_250d"))
+        dd_250 = round(_safe_float(k_info.get("drawdown_250d_pct")), 2)
+        gain_10d = round(_safe_float(k_info.get("gain_10d_pct")), 2)
+        gain_30d = round(_safe_float(k_info.get("gain_30d_pct")), 2)
+        board_t = code_to_board_type(code)
+        is_20cm = board_t in ("创业板", "科创板")
+        anomaly_warn = (
+            (gain_10d >= (95.0 if is_20cm else 80.0))
+            or (gain_30d >= (180.0 if is_20cm else 160.0))
+        )
+
+        # Margin financing (两融)
+        m_info = (margin_map or {}).get(code)
+        is_margin = m_info is not None
+        margin_bal = _safe_float((m_info or {}).get("rz_balance"))
+        margin_buy = _safe_float((m_info or {}).get("rz_buy"))
+        margin_net = _safe_float((m_info or {}).get("rz_net"))
+        margin_buy_ratio = round(margin_buy / turnover_amount * 100.0, 2) if (is_margin and turnover_amount > 0) else 0.0
+
+        # Fundamentals & 15-day key announcements
+        fa_info = (finance_ann_map or {}).get(code) or {}
+        net_profit_val = fa_info.get("net_profit")
+        is_loss = (net_profit_val is not None and float(net_profit_val) < 0)
+        ann_tags: list[str] = []
+        ann_highlights: list[str] = []
+        reduce_warn = False
+        for ann in fa_info.get("announcements") or []:
+            t = str(ann.get("title") or "")
+            nd = str(ann.get("date") or "")
+            matched_tag = ""
+            if any(k in t for k in ("减持计划", "预披露", "拟减持", "大股东减持", "董监高减持")):
+                matched_tag = "减持计划"
+                reduce_warn = True
+            elif any(k in t for k in ("立案", "行政处罚", "警示函", "监管函", "责令改正", "问询函")):
+                matched_tag = "监管问询"
+                if any(k in t for k in ("立案", "行政处罚")):
+                    reduce_warn = True
+            elif any(k in t for k in ("重大资产重组", "发行股份购买", "收购", "控制权变更", "实际控制人变更", "股权转让")):
+                matched_tag = "并购重组"
+            elif any(k in t for k in ("回购", "增持计划", "拟增持")):
+                matched_tag = "回购增持"
+            elif any(k in t for k in ("业绩预告", "业绩快报", "预增", "扭亏")):
+                matched_tag = "业绩催化"
+            elif any(k in t for k in ("严重异常波动", "停牌核查")):
+                matched_tag = "严重异动"
+            elif "异常波动" in t:
+                matched_tag = "异动公告"
+            if matched_tag:
+                if matched_tag not in ann_tags:
+                    ann_tags.append(matched_tag)
+                ann_highlights.append(f"[{nd}] {t}")
+
         seal_to_mv = round(seal_amount / circ_mv * 100.0, 2) if circ_mv > 0 else 0.0
         seal_to_amt = round(seal_amount / turnover_amount * 100.0, 2) if turnover_amount > 0 else 0.0
 
@@ -622,6 +684,29 @@ def build_daily_report(
             upcoming_unlock_ratio_pct=round(unlock_ratio, 2),
             upcoming_unlock_type=unlock_type,
             unlock_warning=unlock_warn,
+            ma_status=ma_status,
+            breakout_60d=breakout_60d,
+            breakout_250d=breakout_250d,
+            drawdown_250d_pct=dd_250,
+            gain_10d_pct=gain_10d,
+            gain_30d_pct=gain_30d,
+            anomaly_warning=anomaly_warn,
+            is_margin_target=is_margin,
+            margin_balance=margin_bal,
+            margin_net_buy=margin_net,
+            margin_buy_ratio_pct=margin_buy_ratio,
+            fin_report_type=str(fa_info.get("fin_report_type") or ""),
+            revenue_yoy_pct=fa_info.get("revenue_yoy_pct"),
+            profit_yoy_pct=fa_info.get("profit_yoy_pct"),
+            deduct_profit_yoy_pct=fa_info.get("deduct_profit_yoy_pct"),
+            net_profit=net_profit_val,
+            pe_ttm=fa_info.get("pe_ttm"),
+            pb=fa_info.get("pb"),
+            roe_pct=fa_info.get("roe_pct"),
+            is_loss_making=is_loss,
+            ann_tags=ann_tags,
+            ann_highlights=ann_highlights[:5],
+            reduce_warning=reduce_warn,
         )
         st.process_summary = build_process_summary(st)
         zt_stocks.append(st)
@@ -839,9 +924,30 @@ def build_daily_report(
         zt_pos_flow_count=sum(1 for s in zt_stocks if s.main_net_amount > 0),
     )
 
+    # 7. Broad market benchmark overview
+    mo_raw = market_overview_raw or {}
+    market_overview = MarketOverview(
+        indices=[
+            IndexQuote(
+                symbol=str(ix.get("symbol", "")),
+                name=str(ix.get("name", "")),
+                close=_safe_float(ix.get("close")),
+                pct_chg=round(_safe_float(ix.get("pct_chg")), 2),
+                amount=_safe_float(ix.get("amount")),
+                prev_amount=_safe_float(ix.get("prev_amount")),
+            )
+            for ix in (mo_raw.get("indices") or [])
+        ],
+        total_market_amount=_safe_float(mo_raw.get("total_market_amount")),
+        prev_market_amount=_safe_float(mo_raw.get("prev_market_amount")),
+        amount_delta=_safe_float(mo_raw.get("amount_delta")),
+        amount_delta_pct=round(_safe_float(mo_raw.get("amount_delta_pct")), 2),
+    )
+
     return DailyResearchReport(
         trade_date=date_dash,
         generated_at=now_cst().strftime("%Y-%m-%d %H:%M:%S CST"),
+        market_overview=market_overview,
         sentiment=sentiment,
         zt_stocks=zt_stocks,
         zb_stocks=zb_stocks,

@@ -100,6 +100,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="跳过 F10 十大流通股东、股东户数与限售解禁排雷拉取",
     )
     parser.add_argument(
+        "--no-extra-factors",
+        action="store_true",
+        help="跳过大盘指数、260日趋势突破、两融净买与财务公告排雷拉取",
+    )
+    parser.add_argument(
         "--lhb-extra-limit",
         type=int,
         default=20,
@@ -287,6 +292,25 @@ def main(argv: list[str] | None = None) -> int:
         sh_ok = sum(1 for v in shareholders_map.values() if v.get("top_holders") or v.get("holder_num"))
         print(f"    股东筹码补全完成：{sh_ok}/{len(batch_items)} 只")
 
+    # Broad market overview, 260d K-line trend/breakout, margin financing & F10 financials/announcements
+    market_overview_raw: dict = {}
+    kline_map: dict[str, dict] = {}
+    margin_map: dict[str, dict] = {}
+    finance_ann_map: dict[str, dict] = {}
+    if not args.no_extra_factors:
+        print("    正在拉取大盘指数与两市成交额、260日趋势突破、两融净买与最新财报/公告...")
+        market_overview_raw = fetcher.fetch_market_overview(date_yyyymmdd)
+        kline_map = fetcher.fetch_batch_kline_metrics([c for c, _ in batch_items], date_yyyymmdd)
+        margin_map = fetcher.fetch_margin_financing(date_yyyymmdd)
+        finance_ann_map = fetcher.fetch_batch_finance_and_ann([c for c, _ in batch_items], date_yyyymmdd)
+        kl_ok = sum(1 for v in kline_map.values() if v.get("ma_status"))
+        fa_ok = sum(1 for v in finance_ann_map.values() if v.get("fin_report_type") or v.get("announcements"))
+        mg_hit = sum(1 for c, _ in batch_items if c in margin_map)
+        print(
+            f"    进阶因子补全完成：大盘指数 {len(market_overview_raw.get('indices') or [])} 个｜"
+            f"趋势日K {kl_ok}/{len(batch_items)}｜两融命中 {mg_hit} 只｜财务公告 {fa_ok}/{len(batch_items)}"
+        )
+
     # Batch LHB top-5 seats: all ZT stocks on LHB + top N non-ZT LHB stocks by abs(net buy)
     lhb_seats_map: dict[str, dict] = {}
     if not args.no_lhb and lhb_df is not None and not lhb_df.empty:
@@ -339,6 +363,10 @@ def main(argv: list[str] | None = None) -> int:
         flash_rows=flash_rows,
         fund_flow_map=fund_flow_map,
         shareholders_map=shareholders_map,
+        market_overview_raw=market_overview_raw,
+        kline_map=kline_map,
+        margin_map=margin_map,
+        finance_ann_map=finance_ann_map,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -351,6 +379,7 @@ def main(argv: list[str] | None = None) -> int:
         json_payload = {
             "trade_date": report.trade_date,
             "generated_at": report.generated_at,
+            "market_overview": report.market_overview.to_dict(),
             "sentiment": report.sentiment.to_dict(),
             "zt_stocks": [s.to_dict() for s in report.zt_stocks],
             "zb_stocks": [z.to_dict() for z in report.zb_stocks],
@@ -371,9 +400,17 @@ def main(argv: list[str] | None = None) -> int:
 
     # Console summary
     s = report.sentiment
+    mo = report.market_overview
     print("\n" + "=" * 68)
-    print(f"📊 A股涨停与龙虎榜复盘摘要 ({report.trade_date})")
+    print(f"📊 A股涨停、龙虎榜、资金与政策综合复盘 ({report.trade_date})")
     print("=" * 68)
+    if mo.indices:
+        ix_line = " | ".join(f"{ix.name} {ix.close:.2f}({ix.pct_chg:+.2f}%)" for ix in mo.indices)
+        print(f"大盘: {ix_line}")
+        if mo.total_market_amount > 0:
+            amt_s = f"{mo.total_market_amount / 1e12:.2f}万亿" if mo.total_market_amount >= 1e12 else format_yuan(mo.total_market_amount)
+            sign = "+" if mo.amount_delta >= 0 else "-"
+            print(f"沪深总成交: {amt_s} (较昨日 {sign}{format_yuan(abs(mo.amount_delta))} / {mo.amount_delta_pct:+.1f}%)")
     print(
         f"涨停: {s.zt_count}只 (连板 {s.lianban_count} / 首板 {s.shouban_count}) | "
         f"炸板: {s.zb_count}只 (封板率 {s.seal_rate_pct}%) | 跌停: {s.dt_count}只"
@@ -421,6 +458,16 @@ def main(argv: list[str] | None = None) -> int:
                     f"  - {st.name}({st.code}) {st.zt_stats_label}: {st.upcoming_unlock_date} "
                     f"({st.upcoming_unlock_days}天后) 解禁 {st.upcoming_unlock_ratio_pct:.2f}% ({st.upcoming_unlock_type})"
                 )
+        red_alerts = [st for st in report.zt_stocks if st.reduce_warning or st.anomaly_warning]
+        if red_alerts:
+            print(f"\n🚨 减持/监管公告与异动红线预警（共 {len(red_alerts)} 只）:")
+            for st in red_alerts:
+                flags = []
+                if st.reduce_warning:
+                    flags.append("减持/监管公告")
+                if st.anomaly_warning:
+                    flags.append(f"异动红线(10日{st.gain_10d_pct:+.0f}%/30日{st.gain_30d_pct:+.0f}%)")
+                print(f"  - {st.name}({st.code}) {st.zt_stats_label}: {' | '.join(flags)}")
 
     if report.policy_signals:
         print(f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条）:")
