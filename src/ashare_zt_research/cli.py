@@ -95,6 +95,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="跳过新浪个股主力/特大单资金流向拉取",
     )
     parser.add_argument(
+        "--no-shareholders",
+        action="store_true",
+        help="跳过 F10 十大流通股东、股东户数与限售解禁排雷拉取",
+    )
+    parser.add_argument(
         "--lhb-extra-limit",
         type=int,
         default=20,
@@ -274,6 +279,14 @@ def main(argv: list[str] | None = None) -> int:
         ff_ok = sum(1 for v in fund_flow_map.values() if v.get("day"))
         print(f"    资金流向补全完成：{ff_ok}/{len(batch_items)} 只")
 
+    # Shareholder structure, chip concentration & upcoming unlock check (F10)
+    shareholders_map: dict[str, dict] = {}
+    if not args.no_shareholders:
+        print(f"    正在拉取 {len(batch_items)} 只涨停股的股东持股比例、筹码集中度与限售解禁预警...")
+        shareholders_map = fetcher.fetch_batch_shareholders([c for c, _ in batch_items], date_yyyymmdd)
+        sh_ok = sum(1 for v in shareholders_map.values() if v.get("top_holders") or v.get("holder_num"))
+        print(f"    股东筹码补全完成：{sh_ok}/{len(batch_items)} 只")
+
     # Batch LHB top-5 seats: all ZT stocks on LHB + top N non-ZT LHB stocks by abs(net buy)
     lhb_seats_map: dict[str, dict] = {}
     if not args.no_lhb and lhb_df is not None and not lhb_df.empty:
@@ -325,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         gov_rows=gov_rows,
         flash_rows=flash_rows,
         fund_flow_map=fund_flow_map,
+        shareholders_map=shareholders_map,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -396,9 +410,17 @@ def main(argv: list[str] | None = None) -> int:
         for st in ranked_pot[:5]:
             print(
                 f"  - [{st.potential_score:.0f}分|{st.potential_tier}] {st.name}({st.code}) {st.zt_stats_label} "
-                f"| 主力{format_yuan(st.main_net_amount)}({st.main_net_pct:+.1f}%) / 5日{format_yuan(st.main_net_5d)} "
+                f"| 主力{format_yuan(st.main_net_amount)}({st.main_net_pct:+.1f}%) / 实流{format_yuan(st.real_free_mv)} "
                 f"| {' / '.join(st.potential_highlights[:3])}"
             )
+        unlock_alerts = [st for st in report.zt_stocks if st.unlock_warning]
+        if unlock_alerts:
+            print(f"\n⚠️ 近期大额限售解禁排雷预警（共 {len(unlock_alerts)} 只）:")
+            for st in unlock_alerts:
+                print(
+                    f"  - {st.name}({st.code}) {st.zt_stats_label}: {st.upcoming_unlock_date} "
+                    f"({st.upcoming_unlock_days}天后) 解禁 {st.upcoming_unlock_ratio_pct:.2f}% ({st.upcoming_unlock_type})"
+                )
 
     if report.policy_signals:
         print(f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条）:")

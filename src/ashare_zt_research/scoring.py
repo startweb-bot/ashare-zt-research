@@ -137,8 +137,27 @@ def score_potential_stocks(
         elif s.turnover_rate < 1.5 and s.consecutive_boards >= 3:
             risks.append("缩量连板注意筹码断层")
 
-        if 0 < s.circulating_mv <= 1.5e10:
+        if 0 < s.real_free_mv <= 6.0e9:
             score += 2.0
+            if s.major5_free_ratio_pct >= 25.0:
+                highlights.append(f"真实流值{_fmt_yuan(s.real_free_mv)}")
+        elif 0 < s.circulating_mv <= 1.5e10:
+            score += 2.0
+
+        # 6. Shareholder chip concentration bonus & restricted-share unlock red flag
+        if s.holder_num > 0 and s.holder_num_chg_pct <= -8.0:
+            score += 3.0
+            highlights.append(f"户数降{abs(s.holder_num_chg_pct):.1f}%筹码集中")
+        elif s.holder_num > 0 and s.holder_num_chg_pct >= 25.0:
+            score -= 2.0
+            risks.append(f"股东户数激增+{s.holder_num_chg_pct:.0f}%")
+
+        if s.unlock_warning:
+            score -= 12.0
+            risks.insert(
+                0,
+                f"解禁预警:{s.upcoming_unlock_date}({s.upcoming_unlock_days}天后)解禁{s.upcoming_unlock_ratio_pct:.1f}%",
+            )
 
         score = max(0.0, min(100.0, round(score, 1)))
         s.potential_score = score
@@ -146,8 +165,10 @@ def score_potential_stocks(
         s.potential_risks = risks[:4]
 
         # Tier classification
-        if (has_flow and s.main_net_amount < 0) or (
-            s.on_lhb and ("拉萨" in s.lhb_verdict or "出货" in s.lhb_verdict)
+        if (
+            s.unlock_warning
+            or (has_flow and s.main_net_amount < 0)
+            or (s.on_lhb and ("拉萨" in s.lhb_verdict or "出货" in s.lhb_verdict))
         ):
             s.potential_tier = "风险警示"
         elif s.consecutive_boards >= 5:

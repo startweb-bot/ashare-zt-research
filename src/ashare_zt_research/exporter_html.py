@@ -606,6 +606,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="table-wrap"><table style="font-size:11.5px;"><thead><tr><th>卖方前五营业部</th><th class="num">卖出</th><th class="num">净额</th></tr></thead><tbody id="mLhbSellBody"></tbody></table></div>
       </div>
     </div>
+    <div id="mShareholderSection" class="hidden" style="margin-bottom:14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+        <div style="font-size:13px;font-weight:700;">股东持股比例、筹码集中度与限售解禁排雷</div>
+        <div id="mShMeta" style="font-size:12px;color:var(--text-muted);"></div>
+      </div>
+      <div id="mUnlockBanner" class="summary-box hidden" style="background:var(--up-soft);border-left-color:var(--up);color:var(--up);margin-bottom:8px;"></div>
+      <div class="detail-kpis" id="mShKpis" style="margin-bottom:8px;"></div>
+      <div class="table-wrap"><table style="font-size:11.5px;"><thead><tr><th class="center">#</th><th>前十大流通股东名称</th><th class="center">股东性质</th><th class="num">占流通股%</th><th class="center">持股变动</th></tr></thead><tbody id="mTopHoldersBody"></tbody></table></div>
+    </div>
     <div style="margin-bottom:10px;">
       <div style="font-size:12px;color:var(--text-muted);font-weight:600;">精准概念标签（点击可在明细表中按该概念筛选）</div>
       <div class="concept-tags" id="mConcepts"></div>
@@ -881,7 +890,7 @@ function renderZtTable() {
   document.getElementById("ztTbody").innerHTML = rows.map(s => `
     <tr onclick="openStockModal('${s.code}')">
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}</div>
       </td>
       <td class="center">
@@ -995,8 +1004,8 @@ function renderPotentialTable() {
       <td class="center"><strong style="font-size:15px;" class="${s.potential_score >= 70 ? 'c-up' : 'c-blue'}">${Number(s.potential_score||0).toFixed(0)}</strong></td>
       <td class="center">${tierPill(s.potential_tier)}</td>
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}</div>
+        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}${s.real_free_mv ? ' · 实流' + fmtYuan(s.real_free_mv) : ''}</div>
       </td>
       <td class="center">
         <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>
@@ -1173,9 +1182,55 @@ function openLhbOrStockModal(code) {
   document.getElementById("mChartTitle").textContent = "非涨停上榜股（未拉取分钟分时）";
   document.getElementById("mChartSvgWrap").innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:12px;">该标的当日未封死涨停，下方为完整龙虎榜买卖前五席位拆解</div>`;
   fillLhbModalSection(x);
+  document.getElementById("mShareholderSection").classList.add("hidden");
   document.getElementById("mConcepts").innerHTML = `<span style="color:var(--text-muted);font-size:12px;">—</span>`;
   document.getElementById("mBiz").textContent = (x.reasons || []).join("；") || "—";
   modal.classList.add("open");
+}
+
+function fillShareholderSection(s) {
+  const sec = document.getElementById("mShareholderSection");
+  if (!s || (!(s.top_holders||[]).length && !s.holder_num)) {
+    sec.classList.add("hidden");
+    return;
+  }
+  sec.classList.remove("hidden");
+  document.getElementById("mShMeta").textContent =
+    `股东报告期：${s.holder_report_date || '-'} ｜ 实际控制人：${s.actual_controller || '-'}`;
+
+  const banner = document.getElementById("mUnlockBanner");
+  if (s.upcoming_unlock_date) {
+    banner.classList.remove("hidden");
+    banner.style.background = s.unlock_warning ? "var(--up-soft)" : "var(--amber-soft)";
+    banner.style.borderLeftColor = s.unlock_warning ? "var(--up)" : "var(--amber)";
+    banner.style.color = s.unlock_warning ? "var(--up)" : "var(--amber)";
+    banner.innerHTML = `<strong>${s.unlock_warning ? '⚠️ 限售解禁高危预警：' : 'ℹ️ 近期解禁提示：'}</strong>将于 <strong>${esc(s.upcoming_unlock_date)}</strong>（${s.upcoming_unlock_days}天后）解禁占总股本 <strong>${Number(s.upcoming_unlock_ratio_pct||0).toFixed(2)}%</strong>（${esc(s.upcoming_unlock_type || '限售股份')}）`;
+  } else {
+    banner.classList.add("hidden");
+  }
+
+  const chgColor = s.holder_num_chg_pct <= -5 ? "c-up" : (s.holder_num_chg_pct >= 15 ? "c-amber" : "");
+  const shKpis = [
+    ["真实自由流通盘", `${fmtYuan(s.real_free_mv)} (封单占${Number(s.seal_to_real_mv_pct||0).toFixed(1)}%)`, "c-blue"],
+    ["前十大 / ≥5%大股东", `${Number(s.top10_free_ratio_pct||0).toFixed(1)}% / ${Number(s.major5_free_ratio_pct||0).toFixed(1)}%`, ""],
+    ["机构合计 / 专业机构", `${Number(s.inst_total_ratio_pct||0).toFixed(1)}% / ${Number(s.pro_inst_ratio_pct||0).toFixed(1)}%`, ""],
+    ["股东户数 / 变动", s.holder_num ? `${(s.holder_num/10000).toFixed(2)}万户 (${fmtPct(s.holder_num_chg_pct)})` : "-", chgColor],
+    ["筹码集中度", `${s.hold_focus || '-'} (${s.holder_num_date || ''})`, ""],
+  ];
+  document.getElementById("mShKpis").innerHTML = shKpis.map(([l, v, cls]) =>
+    `<div class="dk-box"><div class="l">${l}</div><div class="v ${cls}" style="font-size:13.5px;">${esc(v)}</div></div>`
+  ).join("");
+
+  document.getElementById("mTopHoldersBody").innerHTML = (s.top_holders || []).map(h => {
+    const chgCls = h.change_label.includes("新进") || h.change_label.includes("增持") ? "c-up" : (h.change_label.includes("减持") ? "c-down" : "");
+    return `<tr style="cursor:default;">
+      <td class="center">${h.rank}</td>
+      <td>${esc(h.name)}</td>
+      <td class="center"><span class="pill pill-gray">${esc(h.holder_type || '-')}</span></td>
+      <td class="num" style="font-weight:600;">${Number(h.hold_ratio_pct||0).toFixed(2)}%</td>
+      <td class="center ${chgCls}">${esc(h.change_label)}</td>
+    </tr>`;
+  }).join("");
 }
 
 function openStockModal(code) {
@@ -1216,6 +1271,7 @@ function openStockModal(code) {
     `当日分时涨停轨迹（数据源：${s.intraday_source || '无'}，共 ${(s.intraday_bars||[]).length} 个分钟节点）`;
   renderDetailIntradayChart(s);
   fillLhbModalSection(lhbByCode[code]);
+  fillShareholderSection(s);
 
   document.getElementById("mConcepts").innerHTML = (s.concepts && s.concepts.length)
     ? s.concepts.map(c => `<span class="concept-tag" onclick="filterByConcept('${esc(c)}')">${esc(c)}</span>`).join("")

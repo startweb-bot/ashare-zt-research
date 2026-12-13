@@ -19,6 +19,7 @@ from .models import (
     PreviousZTStock,
     StockZTDetail,
     ThemeCluster,
+    TopHolder,
     ZhaBanStock,
 )
 from .policy import build_policy_radar
@@ -422,6 +423,7 @@ def build_daily_report(
     gov_rows: list[dict[str, Any]] | None = None,
     flash_rows: list[dict[str, Any]] | None = None,
     fund_flow_map: dict[str, dict[str, Any]] | None = None,
+    shareholders_map: dict[str, dict[str, Any]] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -509,6 +511,48 @@ def build_daily_report(
         main_net_5d = _safe_float(ff_info.get("main_net_5d"))
         pos_days_5d = _safe_int(ff_info.get("pos_days_5d"))
 
+        # Shareholder structure, real free MV & upcoming unlock check
+        sh_info = (shareholders_map or {}).get(code) or {}
+        top10_free_ratio = round(_safe_float(sh_info.get("top10_free_ratio_pct")), 2)
+        major5_free_ratio = round(_safe_float(sh_info.get("major5_free_ratio_pct")), 2)
+        real_free_mv = (
+            round(circ_mv * max(0.05, 1.0 - major5_free_ratio / 100.0), 2) if circ_mv > 0 else 0.0
+        )
+        seal_to_real_mv = round(seal_amount / real_free_mv * 100.0, 2) if real_free_mv > 0 else 0.0
+        top_holders = [
+            TopHolder(
+                rank=int(h.get("rank", idx + 1)),
+                name=str(h.get("name", "")),
+                holder_type=str(h.get("holder_type", "")),
+                hold_ratio_pct=round(_safe_float(h.get("hold_ratio_pct")), 2),
+                change_label=str(h.get("change_label", "")),
+            )
+            for idx, h in enumerate(sh_info.get("top_holders") or [])
+        ]
+
+        # Find nearest upcoming restricted share unlock (>= trade_date, within 90 days)
+        trade_dt = datetime.strptime(date_dash, "%Y-%m-%d")
+        unlock_date = ""
+        unlock_days = -1
+        unlock_ratio = 0.0
+        unlock_type = ""
+        unlock_warn = False
+        upcoming: list[tuple[int, str, float, str]] = []
+        for u in sh_info.get("unlocks") or []:
+            ld = str(u.get("lift_date") or "")[:10]
+            try:
+                udt = datetime.strptime(ld, "%Y-%m-%d")
+                diff = (udt - trade_dt).days
+                if 0 <= diff <= 90:
+                    upcoming.append((diff, ld, _safe_float(u.get("ratio_pct")), str(u.get("lift_type") or "")))
+            except Exception:
+                continue
+        if upcoming:
+            upcoming.sort(key=lambda x: x[0])
+            unlock_days, unlock_date, unlock_ratio, unlock_type = upcoming[0]
+            if (unlock_days <= 45 and unlock_ratio >= 5.0) or (unlock_days <= 15 and unlock_ratio >= 2.0):
+                unlock_warn = True
+
         seal_to_mv = round(seal_amount / circ_mv * 100.0, 2) if circ_mv > 0 else 0.0
         seal_to_amt = round(seal_amount / turnover_amount * 100.0, 2) if turnover_amount > 0 else 0.0
 
@@ -560,6 +604,24 @@ def build_daily_report(
             main_net_5d=main_net_5d,
             pos_flow_days_5d=pos_days_5d,
             flow_source=ff_source,
+            holder_report_date=str(sh_info.get("holder_report_date") or ""),
+            actual_controller=str(sh_info.get("actual_controller") or ""),
+            top10_free_ratio_pct=top10_free_ratio,
+            major5_free_ratio_pct=major5_free_ratio,
+            real_free_mv=real_free_mv,
+            seal_to_real_mv_pct=seal_to_real_mv,
+            inst_total_ratio_pct=round(_safe_float(sh_info.get("inst_total_ratio_pct")), 2),
+            pro_inst_ratio_pct=round(_safe_float(sh_info.get("pro_inst_ratio_pct")), 2),
+            holder_num=_safe_int(sh_info.get("holder_num")),
+            holder_num_chg_pct=round(_safe_float(sh_info.get("holder_num_chg_pct")), 2),
+            holder_num_date=str(sh_info.get("holder_num_date") or ""),
+            hold_focus=str(sh_info.get("hold_focus") or ""),
+            top_holders=top_holders,
+            upcoming_unlock_date=unlock_date,
+            upcoming_unlock_days=unlock_days,
+            upcoming_unlock_ratio_pct=round(unlock_ratio, 2),
+            upcoming_unlock_type=unlock_type,
+            unlock_warning=unlock_warn,
         )
         st.process_summary = build_process_summary(st)
         zt_stocks.append(st)

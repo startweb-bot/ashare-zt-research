@@ -608,6 +608,169 @@ class AShareFetcher:
                     flow_map[c] = {"code": c, "source": "none", "day": None, "main_net_5d": 0.0, "super_net_5d": 0.0, "pos_days_5d": 0}
         return flow_map
 
+    # ------------------------------------------------------------------
+    # Shareholder Structure, Chip Concentration & Restricted Share Unlock (F10)
+    # ------------------------------------------------------------------
+    def fetch_stock_shareholders(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch top-10 circulating holders, org holdings, holder count, controller & upcoming unlocks."""
+        c = str(code).zfill(6)
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "shareholders" / f"{c}.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict):
+            return cached
+
+        market = code_to_market(c)
+        em_code = f"{market}{c}"
+        url = "https://emweb.securities.eastmoney.com/PC_HSF10/ShareholderResearch/PageAjax"
+        empty: dict[str, Any] = {
+            "code": c,
+            "holder_report_date": "",
+            "actual_controller": "",
+            "top_holders": [],
+            "top10_free_ratio_pct": 0.0,
+            "major5_free_ratio_pct": 0.0,
+            "inst_total_ratio_pct": 0.0,
+            "pro_inst_ratio_pct": 0.0,
+            "holder_num": 0,
+            "holder_num_chg_pct": 0.0,
+            "holder_num_date": "",
+            "hold_focus": "",
+            "unlocks": [],
+        }
+
+        for attempt in range(2):
+            try:
+                if self.request_delay > 0:
+                    time.sleep(min(self.request_delay, 0.1))
+                r = self._session.get(url, params={"code": em_code}, timeout=self.timeout)
+                r.raise_for_status()
+                data = r.json()
+                if not isinstance(data, dict):
+                    return empty
+
+                # 1. Top 10 circulating shareholders (sdltgd)
+                sdltgd = data.get("sdltgd") or []
+                report_date = ""
+                top_holders: list[dict[str, Any]] = []
+                top10_sum = 0.0
+                major5_sum = 0.0
+                for item in sdltgd[:10]:
+                    if not report_date and item.get("END_DATE"):
+                        report_date = str(item["END_DATE"])[:10]
+                    ratio = float(item.get("FREE_HOLDNUM_RATIO") or 0.0)
+                    top10_sum += ratio
+                    if ratio >= 5.0:
+                        major5_sum += ratio
+                    raw_chg = str(item.get("HOLD_NUM_CHANGE") or "").strip()
+                    chg_ratio = item.get("CHANGE_RATIO")
+                    if raw_chg in ("不变", "新进"):
+                        chg_label = raw_chg
+                    elif chg_ratio is not None:
+                        cr = float(chg_ratio)
+                        chg_label = f"{'增持' if cr > 0 else '减持'}{abs(cr):.1f}%"
+                    elif raw_chg and raw_chg.lstrip("-").isdigit():
+                        num = int(raw_chg)
+                        chg_label = f"{'增持' if num > 0 else '减持'}{abs(num) / 1e4:.1f}万股"
+                    else:
+                        chg_label = raw_chg or "-"
+                    top_holders.append(
+                        {
+                            "rank": int(item.get("HOLDER_RANK") or len(top_holders) + 1),
+                            "name": str(item.get("HOLDER_NAME") or "").strip(),
+                            "holder_type": str(item.get("HOLDER_TYPE") or "").strip(),
+                            "hold_ratio_pct": round(ratio, 2),
+                            "change_label": chg_label,
+                        }
+                    )
+
+                # 2. Institutional holding summary (jgcc)
+                jgcc = data.get("jgcc") or []
+                inst_total = 0.0
+                pro_inst = 0.0
+                for item in jgcc:
+                    org_t = str(item.get("ORG_TYPE") or "").strip()
+                    ratio = float(item.get("TOTAL_SHARES_RATIO") or 0.0)
+                    if org_t == "00":
+                        inst_total = ratio
+                    elif org_t in ("01", "02", "03", "04", "05", "06"):
+                        pro_inst += ratio
+
+                # 3. Holder count & chip concentration (gdrs)
+                gdrs = data.get("gdrs") or []
+                holder_num = 0
+                holder_chg = 0.0
+                holder_date = ""
+                hold_focus = ""
+                if gdrs:
+                    g0 = gdrs[0]
+                    holder_num = int(g0.get("HOLDER_TOTAL_NUM") or 0)
+                    holder_chg = round(float(g0.get("TOTAL_NUM_RATIO") or 0.0), 2)
+                    holder_date = str(g0.get("END_DATE") or "")[:10]
+                    hold_focus = str(g0.get("HOLD_FOCUS") or "").strip()
+
+                # 4. Actual controller (sjkzr)
+                sjkzr = data.get("sjkzr") or []
+                controllers = [
+                    str(x.get("HOLDER_NAME") or "").strip()
+                    for x in sjkzr
+                    if x.get("HOLDER_NAME")
+                ]
+                actual_controller = "、".join(dict.fromkeys(controllers)) if controllers else "无实际控制人/未披露"
+
+                # 5. Upcoming restricted share unlocks (xsjj)
+                xsjj = data.get("xsjj") or []
+                unlocks: list[dict[str, Any]] = []
+                for u in xsjj:
+                    ld = str(u.get("LIFT_DATE") or "")[:10]
+                    if not ld:
+                        continue
+                    unlocks.append(
+                        {
+                            "lift_date": ld,
+                            "ratio_pct": round(float(u.get("TOTAL_SHARES_RATIO") or 0.0), 2),
+                            "lift_type": str(u.get("LIFT_TYPE") or "").strip(),
+                        }
+                    )
+
+                result = {
+                    "code": c,
+                    "holder_report_date": report_date,
+                    "actual_controller": actual_controller,
+                    "top_holders": top_holders,
+                    "top10_free_ratio_pct": round(min(top10_sum, 99.5), 2),
+                    "major5_free_ratio_pct": round(min(major5_sum, 95.0), 2),
+                    "inst_total_ratio_pct": round(min(inst_total, 100.0), 2),
+                    "pro_inst_ratio_pct": round(min(pro_inst, 100.0), 2),
+                    "holder_num": holder_num,
+                    "holder_num_chg_pct": holder_chg,
+                    "holder_num_date": holder_date,
+                    "hold_focus": hold_focus,
+                    "unlocks": unlocks,
+                }
+                self._write_json_cache(cache_path, result)
+                return result
+            except Exception:
+                if attempt == 0:
+                    time.sleep(0.5)
+        return empty
+
+    def fetch_batch_shareholders(self, codes: list[str], date_yyyymmdd: str) -> dict[str, dict[str, Any]]:
+        """Concurrently fetch F10 shareholder & unlock data for a list of stock codes."""
+        sh_map: dict[str, dict[str, Any]] = {}
+        uniq_codes = list(dict.fromkeys(str(c).zfill(6) for c in codes))
+        if not uniq_codes:
+            return sh_map
+
+        with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
+            futures = {pool.submit(self.fetch_stock_shareholders, c, date_yyyymmdd): c for c in uniq_codes}
+            for fut in as_completed(futures):
+                c = futures[fut]
+                try:
+                    sh_map[c] = fut.result()
+                except Exception:
+                    sh_map[c] = {"code": c}
+        return sh_map
+
     def fetch_stock_concepts(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
         """Fetch precise concept tags & main business description from Eastmoney F10."""
         c = str(code).zfill(6)

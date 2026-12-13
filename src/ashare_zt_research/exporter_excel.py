@@ -561,5 +561,86 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_pot.auto_filter.ref = f"A1:{get_column_letter(len(pot_headers))}{len(ranked) + 1}"
     _apply_table_widths(ws_pot, [6, 11, 14, 10, 12, 11, 15, 13, 12, 11, 14, 12, 15, 14, 11, 11, 10, 42, 26])
 
+    # ------------------------------------------------------------------
+    # Sheet 9: 股东筹码与解禁预警
+    # ------------------------------------------------------------------
+    ws_sh = wb.create_sheet("股东筹码与解禁预警")
+    sh_headers = [
+        "序号",
+        "代码",
+        "名称",
+        "涨停统计",
+        "实际控制人",
+        "名义流值(亿)",
+        "真实自由流值(亿)",
+        "封单/真实流值(%)",
+        "≥5%大股东占比(%)",
+        "前十大流通占比(%)",
+        "机构合计(%)",
+        "专业机构(%)",
+        "股东户数",
+        "户数变动(%)",
+        "筹码集中度",
+        "近期限售解禁预警",
+        "第一大流通股东及占比",
+    ]
+    ws_sh.append(sh_headers)
+    _style_header_row(ws_sh, 1, len(sh_headers))
+    for i, st in enumerate(report.zt_stocks, start=1):
+        top1 = (
+            f"{st.top_holders[0].name} ({st.top_holders[0].hold_ratio_pct:.2f}%, {st.top_holders[0].change_label})"
+            if st.top_holders
+            else ""
+        )
+        unlock_txt = (
+            f"{'⚠️高危 ' if st.unlock_warning else ''}{st.upcoming_unlock_date}({st.upcoming_unlock_days}天后) "
+            f"解禁{st.upcoming_unlock_ratio_pct:.2f}% ({st.upcoming_unlock_type})"
+            if st.upcoming_unlock_date
+            else ""
+        )
+        ws_sh.append(
+            [
+                i,
+                st.code,
+                st.name,
+                st.zt_stats_label,
+                st.actual_controller,
+                round(st.circulating_mv / 1e8, 2),
+                round(st.real_free_mv / 1e8, 2),
+                st.seal_to_real_mv_pct,
+                st.major5_free_ratio_pct,
+                st.top10_free_ratio_pct,
+                st.inst_total_ratio_pct,
+                st.pro_inst_ratio_pct,
+                st.holder_num if st.holder_num else "",
+                st.holder_num_chg_pct if st.holder_num else "",
+                st.hold_focus,
+                unlock_txt,
+                top1,
+            ]
+        )
+        r_i = i + 1
+        ws_sh.row_dimensions[r_i].height = 28
+        for c_i in range(1, len(sh_headers) + 1):
+            cell = ws_sh.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (5, 16, 17) else "center",
+                vertical="center",
+                wrap_text=(c_i in (5, 16, 17)),
+            )
+        if st.holder_num and st.holder_num_chg_pct <= -5.0:
+            ws_sh.cell(row=r_i, column=14).font = RED_FONT
+        elif st.holder_num and st.holder_num_chg_pct >= 15.0:
+            ws_sh.cell(row=r_i, column=14).font = AMBER_FONT
+        if st.unlock_warning:
+            ws_sh.cell(row=r_i, column=16).font = RED_FONT
+            ws_sh.cell(row=r_i, column=16).fill = RED_BG
+
+    ws_sh.freeze_panes = "E2"
+    ws_sh.auto_filter.ref = f"A1:{get_column_letter(len(sh_headers))}{len(report.zt_stocks) + 1}"
+    _apply_table_widths(ws_sh, [6, 10, 12, 11, 24, 13, 15, 15, 15, 15, 12, 12, 12, 12, 12, 34, 38])
+
     wb.save(out)
     return out

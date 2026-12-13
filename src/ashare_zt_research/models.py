@@ -109,6 +109,20 @@ class PolicySectorSignal:
 
 
 @dataclass
+class TopHolder:
+    """Single top-10 circulating shareholder record."""
+
+    rank: int
+    name: str
+    holder_type: str
+    hold_ratio_pct: float  # 占流通股比例 (%)
+    change_label: str  # 新进 / 不变 / 增持 / 减持 / 具体股数变动
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class StockZTDetail:
     """Comprehensive limit-up record for one stock on a given trading day."""
 
@@ -176,6 +190,26 @@ class StockZTDetail:
     potential_tier: str = ""  # 连板核心卡位 / 低位首板抢筹 / 机构逻辑驱动 / 高位风向标 / 普通观察 / 风险警示
     potential_highlights: list[str] = field(default_factory=list)
     potential_risks: list[str] = field(default_factory=list)
+
+    # Shareholder structure, chip concentration, real free float & unlock warning (F10)
+    holder_report_date: str = ""
+    actual_controller: str = ""
+    top10_free_ratio_pct: float = 0.0  # 前十大流通股东合计占流通股 (%)
+    major5_free_ratio_pct: float = 0.0  # 持股>=5%大股东占流通股 (%)
+    real_free_mv: float = 0.0  # 真实自由流通市值 = 流通市值 * (1 - major5/100)
+    seal_to_real_mv_pct: float = 0.0  # 封单占真实自由流通市值 (%)
+    inst_total_ratio_pct: float = 0.0  # 机构/法人合计占流通股 (%)
+    pro_inst_ratio_pct: float = 0.0  # 专业机构(基金/社保/QFII/险资/券商)占流通股 (%)
+    holder_num: int = 0  # 最新股东户数
+    holder_num_chg_pct: float = 0.0  # 股东户数较上期变动 (%)
+    holder_num_date: str = ""  # 股东户数统计日期
+    hold_focus: str = ""  # 筹码集中度定性
+    top_holders: list[TopHolder] = field(default_factory=list)
+    upcoming_unlock_date: str = ""  # 近期最近一次限售解禁日
+    upcoming_unlock_days: int = -1  # 距当前交易日天数
+    upcoming_unlock_ratio_pct: float = 0.0  # 解禁占总股本比例 (%)
+    upcoming_unlock_type: str = ""  # 解禁股份类型
+    unlock_warning: bool = False  # 是否触发解禁排雷预警
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
