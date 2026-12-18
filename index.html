@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>A股每日涨停与龙虎榜复盘看板</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --up: #dc2626;
+    --up-soft: #fee2e2;
+    --down: #16a34a;
+    --amber: #d97706;
+    --amber-soft: #fef3c7;
+    --blue: #2563eb;
+    --blue-soft: #dbeafe;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 18px 56px; }
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #1d4ed8 100%);
+    color: #fff; border-radius: 16px; padding: 24px 26px; margin-bottom: 20px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+  }
+  .hero h1 { margin: 0 0 6px; font-size: 24px; }
+  .hero p { margin: 0; color: #cbd5e1; font-size: 13.5px; }
+  .latest-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 18px 20px; margin-bottom: 20px; box-shadow: 0 2px 10px rgba(15,23,42,.05);
+  }
+  .latest-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  .btn-primary {
+    display: inline-block; background: var(--blue); color: #fff; text-decoration: none;
+    padding: 8px 16px; border-radius: 9px; font-weight: 600; font-size: 13.5px;
+  }
+  .btn-primary:hover { opacity: 0.92; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; }
+  .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .kpi .l { font-size: 11.5px; color: var(--muted); }
+  .kpi .v { font-size: 19px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); } .blue { color: var(--blue); } .amber { color: var(--amber); }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 16px 18px; box-shadow: 0 2px 10px rgba(15,23,42,.05);
+  }
+  .panel h2 { margin: 0 0 12px; font-size: 16px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; background: var(--surface-2); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; background: var(--blue-soft); color: var(--blue); margin-right: 4px; }
+  .pill-up { background: var(--up-soft); color: var(--up); }
+  a.row-link { color: var(--blue); font-weight: 600; text-decoration: none; }
+  a.row-link:hover { text-decoration: underline; }
+  .footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <h1>A股每日涨停、龙虎榜与国家政策复盘看板</h1>
+    <p>由 GitHub Actions 每个交易日收盘后自动运行生成 ｜ 涵盖涨停1分钟分时过程、题材聚类、龙虎榜买卖前五席位与国家政策/新闻联播板块共振</p>
+  </div>
+
+  
+  <div class="latest-card">
+    <div class="latest-head">
+      <div>
+        <span class="pill pill-up">最新复盘</span>
+        <strong style="font-size:18px;margin-left:4px;">2026-12-18</strong>
+        <span style="color:var(--muted);font-size:12.5px;margin-left:8px;">主线：海南自贸(13) / 央国企改革(6) / 电池技术(5)</span>
+      </div>
+      <a class="btn-primary" href="reports/zt_report_20261218.html">查看 2026-12-18 完整交互报告 →</a>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="l">涨停家数</div><div class="v up">50</div></div>
+      <div class="kpi"><div class="l">封板率 / 炸板</div><div class="v amber">74.63% (17)</div></div>
+      <div class="kpi"><div class="l">跌停家数</div><div class="v down">12</div></div>
+      <div class="kpi"><div class="l">最高连板</div><div class="v up">3连板</div></div>
+      <div class="kpi"><div class="l">昨涨停均涨</div><div class="v up">+1.71%</div></div>
+      <div class="kpi"><div class="l">龙虎榜(涨停上榜)</div><div class="v blue">72 (23)</div></div>
+      <div class="kpi"><div class="l">涨停主力净流入</div><div class="v up">122.62亿</div></div>
+      <div class="kpi"><div class="l">沪深两市总成交</div><div class="v blue">1.35万亿</div></div>
+      <div class="kpi"><div class="l">国家政策(S级)</div><div class="v amber">40 (9)</div></div>
+    </div>
+    
+    <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
+      <strong>多因子潜力观察 Top 4：</strong>
+      <span class="pill pill-up">粤宏远Ａ(87分·2连板)</span><span class="pill pill-up">茂硕电源(84分·2连板)</span><span class="pill pill-up">国光电器(78分·9天5板)</span><span class="pill pill-up">海洋王(78分·2连板)</span>
+    </div>
+    
+    
+    <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
+      <strong>政策共振方向：</strong>
+      <span class="pill" style="background:var(--amber-soft);color:var(--amber);">国企改革与市值管理(10涨停)</span><span class="pill" style="background:var(--amber-soft);color:var(--amber);">生物制造与医药健康(9涨停)</span><span class="pill" style="background:var(--amber-soft);color:var(--amber);">农业农村现代化 / 种业(6涨停)</span>
+    </div>
+    
+  </div>
+  
+
+  <div class="panel">
+    <h2>历史复盘归档（共 11 个交易日）</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>交易日</th>
+            <th>涨停</th>
+            <th>炸板 / 封板率</th>
+            <th>跌停</th>
+            <th>最高连板</th>
+            <th>昨涨停均涨</th>
+            <th>龙虎榜(涨停)</th>
+            <th>涨停主力净流</th>
+            <th>核心题材主线 Top 3</th>
+            <th>潜力观察 Top 2</th>
+            <th>报告</th>
+          </tr>
+        </thead>
+        <tbody>
+          
+          <tr>
+            <td><strong>2026-12-18</strong></td>
+            <td class="up"><strong>50</strong></td>
+            <td>17 / 74.63%</td>
+            <td class="down">12</td>
+            <td class="up">3板</td>
+            <td class="up">+1.71%</td>
+            <td>72 (23)</td>
+            <td class="up"><strong>122.62亿</strong></td>
+            <td><span class="pill">海南自贸(13)</span><span class="pill">央国企改革(6)</span><span class="pill">电池技术(5)</span></td>
+            <td><span class="pill pill-up">粤宏远Ａ(87分·2连板)</span><span class="pill pill-up">茂硕电源(84分·2连板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261218.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-17</strong></td>
+            <td class="up"><strong>48</strong></td>
+            <td>27 / 64.0%</td>
+            <td class="down">8</td>
+            <td class="up">4板</td>
+            <td class="up">+2.84%</td>
+            <td>61 (20)</td>
+            <td class="up"><strong>117.88亿</strong></td>
+            <td><span class="pill">智慧城市(8)</span><span class="pill">锂电池概念(6)</span><span class="pill">电网概念(5)</span></td>
+            <td><span class="pill pill-up">思特奇(100分·2连板)</span><span class="pill pill-up">二六三(78分·8天6板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261217.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-16</strong></td>
+            <td class="up"><strong>32</strong></td>
+            <td>21 / 60.38%</td>
+            <td class="down">25</td>
+            <td class="up">3板</td>
+            <td class="up">+0.44%</td>
+            <td>60 (16)</td>
+            <td class="up"><strong>84.22亿</strong></td>
+            <td><span class="pill">锂电池概念(7)</span><span class="pill">人形机器人(6)</span><span class="pill">光伏概念(4)</span></td>
+            <td><span class="pill pill-up">兆威机电(84分·2连板)</span><span class="pill pill-up">思特奇(81分·首板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261216.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-15</strong></td>
+            <td class="up"><strong>40</strong></td>
+            <td>28 / 58.82%</td>
+            <td class="down">31</td>
+            <td class="up">3板</td>
+            <td class="down">-0.08%</td>
+            <td>78 (18)</td>
+            <td class="up"><strong>94.61亿</strong></td>
+            <td><span class="pill">光伏概念(7)</span><span class="pill">人形机器人(6)</span><span class="pill">央国企改革(5)</span></td>
+            <td><span class="pill pill-up">兆威机电(87分·首板)</span><span class="pill pill-up">巨轮智能(74分·首板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261215.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-14</strong></td>
+            <td class="up"><strong>50</strong></td>
+            <td>42 / 54.35%</td>
+            <td class="down">6</td>
+            <td class="up">6板</td>
+            <td class="up">+3.41%</td>
+            <td>64 (21)</td>
+            <td class="up"><strong>105.70亿</strong></td>
+            <td><span class="pill">数据中心(11)</span><span class="pill">氢能源(8)</span><span class="pill">人形机器人(5)</span></td>
+            <td><span class="pill pill-up">华新精科(86分·4连板)</span><span class="pill pill-up">九安医疗(77分·2连板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261214.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-11</strong></td>
+            <td class="up"><strong>57</strong></td>
+            <td>15 / 79.17%</td>
+            <td class="down">6</td>
+            <td class="up">5板</td>
+            <td class="up">+2.19%</td>
+            <td>65 (25)</td>
+            <td class="up"><strong>111.72亿</strong></td>
+            <td><span class="pill">央国企改革(17)</span><span class="pill">DeepSeek概念(8)</span><span class="pill">电商概念(7)</span></td>
+            <td><span class="pill pill-up">浙大网新(91分·2连板)</span><span class="pill pill-up">陕西金叶(88分·2连板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261211.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-10</strong></td>
+            <td class="up"><strong>59</strong></td>
+            <td>30 / 66.29%</td>
+            <td class="down">1</td>
+            <td class="up">4板</td>
+            <td class="up">+2.82%</td>
+            <td>61 (23)</td>
+            <td class="up"><strong>146.61亿</strong></td>
+            <td><span class="pill">文娱消费(6)</span><span class="pill">新零售(6)</span><span class="pill">小米概念(5)</span></td>
+            <td><span class="pill pill-up">东信和平(88分·6天3板)</span><span class="pill pill-up">峨眉山Ａ(87分·2连板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261210.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-09</strong></td>
+            <td class="up"><strong>53</strong></td>
+            <td>21 / 71.62%</td>
+            <td class="down">7</td>
+            <td class="up">5板</td>
+            <td class="up">+0.87%</td>
+            <td>59 (22)</td>
+            <td class="up"><strong>151.54亿</strong></td>
+            <td><span class="pill">网络安全(9)</span><span class="pill">新材料(8)</span><span class="pill">人形机器人(7)</span></td>
+            <td><span class="pill pill-up">大唐电信(75分·6天4板)</span><span class="pill pill-up">伟创电气(70分·首板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261209.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-08</strong></td>
+            <td class="up"><strong>108</strong></td>
+            <td>25 / 81.2%</td>
+            <td class="down">4</td>
+            <td class="up">4板</td>
+            <td class="up">+3.51%</td>
+            <td>64 (24)</td>
+            <td class="up"><strong>198.19亿</strong></td>
+            <td><span class="pill">央国企改革(32)</span><span class="pill">光伏概念(14)</span><span class="pill">人形机器人(13)</span></td>
+            <td><span class="pill pill-up">创益通(81分·首板)</span><span class="pill pill-up">海天瑞声(80分·首板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261208.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-07</strong></td>
+            <td class="up"><strong>51</strong></td>
+            <td>23 / 68.92%</td>
+            <td class="down">42</td>
+            <td class="up">4板</td>
+            <td class="up">+1.66%</td>
+            <td>73 (19)</td>
+            <td class="up"><strong>94.56亿</strong></td>
+            <td><span class="pill">电商概念(9)</span><span class="pill">央国企改革(7)</span><span class="pill">鸿蒙概念(6)</span></td>
+            <td><span class="pill pill-up">长虹美菱(79分·2连板)</span><span class="pill pill-up">昆船智能(76分·3天2板)</span></td>
+            <td><a class="row-link" href="reports/zt_report_20261207.html">打开报告 →</a></td>
+          </tr>
+          
+          <tr>
+            <td><strong>2026-12-04</strong></td>
+            <td class="up"><strong>37</strong></td>
+            <td>27 / 57.81%</td>
+            <td class="down">57</td>
+            <td class="up">3板</td>
+            <td class="down">-3.22%</td>
+            <td>76 (26)</td>
+            <td class="up"><strong>-</strong></td>
+            <td><span class="pill">量子科技(9)</span><span class="pill">储能概念(5)</span><span class="pill">电商概念(5)</span></td>
+            <td></td>
+            <td><a class="row-link" href="reports/zt_report_20261204.html">打开报告 →</a></td>
+          </tr>
+          
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="footer">
+    最后更新时间：2026-12-19 00:18:20 CST ｜ Powered by ashare-zt-research &amp; GitHub Pages
+  </div>
+</div>
+</body>
+</html>
