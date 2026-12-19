@@ -14,6 +14,7 @@ dependencies = [
 
 [project.scripts]
 zt-research = "ashare_zt_research.cli:main"
+zt-double-check = "ashare_zt_research.double_check:main"
 
 [build-system]
 requires = ["hatchling"]
