@@ -247,7 +247,17 @@ class StockZTDetail:
     drawdown_250d_pct: float = 0.0  # 距250日高点回撤 (%, <=0)
     gain_10d_pct: float = 0.0  # 近10交易日累计涨幅 (%)
     gain_30d_pct: float = 0.0  # 近30交易日累计涨幅 (%)
-    anomaly_warning: bool = False  # 逼近严重异动红线预警
+    anomaly_warning: bool = False  # 逼近或触及严重异动红线预警
+    anomaly_benchmark: str = ""  # 偏离值基准指数 (上证A股/深证A指/创业板综/科创50/北证50)
+    dev_3d_pct: float = 0.0  # 3日累计偏离值 (%)
+    dev_10d_pct: float = 0.0  # 10日最大累计偏离值 (%)
+    dev_30d_pct: float = 0.0  # 30日最大累计偏离值 (%)
+    normal_anomaly_10d_count: int = 0  # 近10日同向普通异动次数
+    normal_anomaly_10d_limit: int = 4  # 10日次数红线 (主板4次 / 双创3次)
+    next_day_safe_gain_pct: float | None = None  # 明日不触严重异动的最大安全涨幅 (%)
+    next_day_zt_triggers_severe: bool = False  # 明日再涨停是否触发严重异动
+    anomaly_control_stage: str = "安全区间"  # 已触严重异动 / 强控异动区 / 控异动预警 / 普通异动区 / 安全区间
+    anomaly_control_note: str = ""  # 控异动阶段与压盘上限说明
 
     # Margin financing (两融杠杆资金)
     is_margin_target: bool = False

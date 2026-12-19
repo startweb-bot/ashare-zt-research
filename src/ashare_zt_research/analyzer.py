@@ -8,6 +8,7 @@ from typing import Any
 
 import pandas as pd
 
+from .anomaly import evaluate_anomaly_control
 from .fetcher import code_to_board_type, code_to_market, format_hhmmss, now_cst
 from .lhb import analyze_lhb_chip_structure, parse_lhb_seats
 from .models import (
@@ -430,6 +431,7 @@ def build_daily_report(
     kline_map: dict[str, dict[str, Any]] | None = None,
     margin_map: dict[str, dict[str, Any]] | None = None,
     finance_ann_map: dict[str, dict[str, Any]] | None = None,
+    benchmark_series: dict[str, dict[str, float]] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -559,7 +561,7 @@ def build_daily_report(
             if (unlock_days <= 45 and unlock_ratio >= 5.0) or (unlock_days <= 15 and unlock_ratio >= 2.0):
                 unlock_warn = True
 
-        # Technical trend, breakout & severe anomaly redline (260d qfq K-line)
+        # Technical trend, breakout & exchange-rule anomaly control (260d qfq K-line)
         k_info = (kline_map or {}).get(code) or {}
         ma_status = str(k_info.get("ma_status") or "")
         breakout_60d = bool(k_info.get("breakout_60d"))
@@ -568,11 +570,7 @@ def build_daily_report(
         gain_10d = round(_safe_float(k_info.get("gain_10d_pct")), 2)
         gain_30d = round(_safe_float(k_info.get("gain_30d_pct")), 2)
         board_t = code_to_board_type(code)
-        is_20cm = board_t in ("创业板", "科创板")
-        anomaly_warn = (
-            (gain_10d >= (95.0 if is_20cm else 80.0))
-            or (gain_30d >= (180.0 if is_20cm else 160.0))
-        )
+        mkt = code_to_market(code)
 
         # Margin financing (两融)
         m_info = (margin_map or {}).get(code)
@@ -614,6 +612,18 @@ def build_daily_report(
                 if matched_tag not in ann_tags:
                     ann_tags.append(matched_tag)
                 ann_highlights.append(f"[{nd}] {t}")
+
+        # Exact benchmark-adjusted anomaly &控异动 evaluation
+        raw_rc = k_info.get("recent_closes") or []
+        recent_closes = [(str(x[0]), float(x[1])) for x in raw_rc if isinstance(x, (list, tuple)) and len(x) >= 2]
+        anom = evaluate_anomaly_control(
+            market=mkt,
+            board_type=board_t,
+            recent_closes=recent_closes,
+            benchmark_series=benchmark_series or {},
+            ann_tags=ann_tags,
+        )
+        anomaly_warn = bool(anom.get("anomaly_warning"))
 
         seal_to_mv = round(seal_amount / circ_mv * 100.0, 2) if circ_mv > 0 else 0.0
         seal_to_amt = round(seal_amount / turnover_amount * 100.0, 2) if turnover_amount > 0 else 0.0
@@ -691,6 +701,16 @@ def build_daily_report(
             gain_10d_pct=gain_10d,
             gain_30d_pct=gain_30d,
             anomaly_warning=anomaly_warn,
+            anomaly_benchmark=str(anom.get("anomaly_benchmark") or ""),
+            dev_3d_pct=round(_safe_float(anom.get("dev_3d_pct")), 2),
+            dev_10d_pct=round(_safe_float(anom.get("dev_10d_pct")), 2),
+            dev_30d_pct=round(_safe_float(anom.get("dev_30d_pct")), 2),
+            normal_anomaly_10d_count=_safe_int(anom.get("normal_anomaly_10d_count")),
+            normal_anomaly_10d_limit=_safe_int(anom.get("normal_anomaly_10d_limit"), 4),
+            next_day_safe_gain_pct=anom.get("next_day_safe_gain_pct"),
+            next_day_zt_triggers_severe=bool(anom.get("next_day_zt_triggers_severe")),
+            anomaly_control_stage=str(anom.get("anomaly_control_stage") or "安全区间"),
+            anomaly_control_note=str(anom.get("anomaly_control_note") or ""),
             is_margin_target=is_margin,
             margin_balance=margin_bal,
             margin_net_buy=margin_net,

@@ -173,9 +173,18 @@ def score_potential_stocks(
             score -= 3.0
             risks.append("均线空头反抽")
 
-        if s.anomaly_warning:
-            score -= 6.0
-            risks.append(f"逼近异动红线(10日{s.gain_10d_pct:+.0f}%/30日{s.gain_30d_pct:+.0f}%)")
+        if s.anomaly_control_stage == "已触严重异动":
+            score -= 10.0
+            risks.insert(0, f"已触严重异动(10日偏离{s.dev_10d_pct:+.0f}%/30日{s.dev_30d_pct:+.0f}%)")
+        elif s.anomaly_control_stage == "强控异动区":
+            score -= 7.0
+            cap_s = f"≤{s.next_day_safe_gain_pct:+.1f}%" if s.next_day_safe_gain_pct is not None else "压盘"
+            risks.insert(0, f"强控异动:明日需控在{cap_s}(再板即触严重异动)")
+        elif s.anomaly_control_stage == "控异动预警":
+            score -= 3.0
+            risks.append(
+                f"控异动预警(10日偏离{s.dev_10d_pct:+.0f}%/{s.normal_anomaly_10d_count}/{s.normal_anomaly_10d_limit}次)"
+            )
 
         # 8. Margin financing (两融杠杆资金共振)
         if s.is_margin_target:

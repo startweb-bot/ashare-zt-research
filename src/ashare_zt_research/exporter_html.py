@@ -364,6 +364,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <!-- TAB 1.2: Potential Screening & Capital Flow -->
   <section id="tab-potential-tab" class="hidden">
+    <div class="panel" id="anomalyRadarPanel">
+      <div class="panel-title">🚦 今日控异动雷达（交易所官方偏离值口径）<small>按沪/深/创/科对应基准指数精确测算：10日+100%、30日+200%、10日同向普通异动4次(主板)/3次(双创)，并测算明日压异动涨幅上限</small></div>
+      <div class="theme-grid" id="anomalyRadarGrid"></div>
+    </div>
     <div class="panel">
       <div class="panel-title">多因子潜力观察分组 <small>综合主力/特大单资金(30) + 封板质量(25) + 龙虎榜筹码(20) + 题材政策共振(15) + 换手健康度(10)，仅供参考非投资建议</small></div>
       <div class="theme-grid" id="potentialTierGrid"></div>
@@ -469,6 +473,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <option value="">全部板数</option>
           <option value="lianban">仅连板 (≥2板)</option>
           <option value="shouban">仅首板 (1板)</option>
+        </select>
+        <select id="anomalyFilter">
+          <option value="">全部控异动状态</option>
+          <option value="alert_all">仅控异动警戒区（预警及以上）</option>
+          <option value="已触严重异动">已触严重异动</option>
+          <option value="强控异动区">强控异动区</option>
+          <option value="控异动预警">控异动预警</option>
+          <option value="普通异动区">普通异动区</option>
+          <option value="安全区间">安全区间</option>
         </select>
         <span id="filterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
       </div>
@@ -638,10 +651,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
     <div id="mTechFinSection" class="hidden" style="margin-bottom:14px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-        <div style="font-size:13px;font-weight:700;">趋势突破 · 两融杠杆 · 财务与近15日关键公告</div>
+        <div style="font-size:13px;font-weight:700;">控异动精准测算 · 趋势突破 · 两融杠杆 · 财务公告</div>
         <div id="mTfMeta" style="font-size:12px;color:var(--text-muted);"></div>
       </div>
       <div id="mAnnAlertBanner" class="summary-box hidden" style="background:var(--up-soft);border-left-color:var(--up);color:var(--up);margin-bottom:8px;"></div>
+      <div id="mAnomalyBox" class="summary-box hidden" style="margin-bottom:8px;"></div>
       <div class="detail-kpis" id="mTfKpis" style="margin-bottom:8px;"></div>
       <div id="mAnnList" style="font-size:12px;color:var(--text-muted);line-height:1.6;"></div>
     </div>
@@ -890,12 +904,29 @@ function patternPill(p) {
   return `<span class="pill pill-blue">${esc(p)}</span>`;
 }
 
+function anomalyPill(stage) {
+  if (stage === "已触严重异动") return `<span class="pill pill-up">已触严重异动</span>`;
+  if (stage === "强控异动区") return `<span class="pill pill-up">强控异动区</span>`;
+  if (stage === "控异动预警") return `<span class="pill pill-amber">控异动预警</span>`;
+  if (stage === "普通异动区") return `<span class="pill pill-blue">普通异动区</span>`;
+  return `<span class="pill pill-gray">安全区间</span>`;
+}
+
+function anomalyMicroBadge(s) {
+  const st = s.anomaly_control_stage || "";
+  if (st === "已触严重异动") return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">严重异动</span>`;
+  if (st === "强控异动区") return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">强控异动</span>`;
+  if (st === "控异动预警") return ` <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">控异动</span>`;
+  return "";
+}
+
 function renderZtTable() {
   const q = document.getElementById("searchInput").value.trim().toLowerCase();
   const tf = document.getElementById("themeFilter").value;
   const indf = document.getElementById("industryFilter").value;
   const pf = document.getElementById("patternFilter").value;
   const bf = document.getElementById("boardFilter").value;
+  const af = document.getElementById("anomalyFilter").value;
 
   let rows = REPORT_DATA.zt_stocks.filter(s => {
     if (tf && s.primary_theme !== tf) return false;
@@ -903,8 +934,10 @@ function renderZtTable() {
     if (pf && s.seal_pattern !== pf) return false;
     if (bf === "lianban" && s.consecutive_boards < 2) return false;
     if (bf === "shouban" && s.consecutive_boards >= 2) return false;
+    if (af === "alert_all" && !["已触严重异动", "强控异动区", "控异动预警"].includes(s.anomaly_control_stage)) return false;
+    if (af && af !== "alert_all" && s.anomaly_control_stage !== af) return false;
     if (q) {
-      const hay = [s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.process_summary, ...(s.concepts||[])].join(" ").toLowerCase();
+      const hay = [s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.process_summary, s.anomaly_control_stage, s.anomaly_control_note, ...(s.concepts||[])].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -920,7 +953,7 @@ function renderZtTable() {
   document.getElementById("ztTbody").innerHTML = rows.map(s => `
     <tr onclick="openStockModal('${s.code}')">
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
@@ -960,7 +993,7 @@ function renderZtTable() {
   `).join("");
 }
 
-["searchInput", "themeFilter", "industryFilter", "patternFilter", "boardFilter"].forEach(id => {
+["searchInput", "themeFilter", "industryFilter", "patternFilter", "boardFilter", "anomalyFilter"].forEach(id => {
   document.getElementById(id).addEventListener("input", renderZtTable);
   document.getElementById(id).addEventListener("change", renderZtTable);
 });
@@ -981,6 +1014,47 @@ function tierPill(t) {
   if (t === "机构逻辑驱动") return `<span class="pill pill-purple">${esc(t)}</span>`;
   if (t === "高位风向标" || t === "风险警示") return `<span class="pill pill-amber">${esc(t)}</span>`;
   return `<span class="pill pill-gray">${esc(t || '普通观察')}</span>`;
+}
+
+function renderAnomalyRadar() {
+  const grid = document.getElementById("anomalyRadarGrid");
+  if (!grid) return;
+  const groups = [
+    ["已触严重异动", "已触发10日+100%/30日+200%/10日同向异动次数红线，处于10日重点监控期（防停牌核查）"],
+    ["强控异动区", "明日继续涨停将直接触发严重异动，主力大概率需要精准压收盘涨幅控异动"],
+    ["控异动预警", "10日/30日偏离已进入深水区或近10日已累计多次普通异动，2日内有触红线压力"],
+  ];
+  const anyHit = REPORT_DATA.zt_stocks.some(s => ["已触严重异动", "强控异动区", "控异动预警"].includes(s.anomaly_control_stage));
+  if (!anyHit) {
+    const normList = REPORT_DATA.zt_stocks.filter(s => s.anomaly_control_stage === "普通异动区");
+    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;">
+      <div class="theme-head"><div class="theme-name"><span class="pill pill-blue">全市场控异动状态温和</span></div><span class="pill pill-gray">普通异动区 ${normList.length} 只</span></div>
+      <div style="font-size:12px;color:var(--text-muted);">当日涨停股均未触及严重异动或强控异动阈值（10日+100% / 30日+200% / 10日同向4次或3次）。${normList.length ? '进入普通3日异动区标的：' + normList.slice(0, 8).map(s => s.name + '(' + fmtPct(s.dev_3d_pct) + ')').join('、') : ''}</div>
+    </div>`;
+    return;
+  }
+  grid.innerHTML = groups.map(([stage, desc]) => {
+    const items = REPORT_DATA.zt_stocks
+      .filter(s => s.anomaly_control_stage === stage)
+      .sort((a, b) => (b.dev_10d_pct - a.dev_10d_pct) || (b.dev_30d_pct - a.dev_30d_pct));
+    const chips = items.map(s => {
+      const capStr = (s.next_day_safe_gain_pct !== null && s.next_day_safe_gain_pct !== undefined)
+        ? `明日安全≤${fmtPct(s.next_day_safe_gain_pct)}`
+        : `10日${fmtPct(s.dev_10d_pct)}`;
+      return `<div class="stock-chip" onclick="openStockModal('${s.code}')" title="${esc(s.anomaly_control_note||'')}">
+        <span class="nm">${esc(s.name)}</span>
+        <span class="pill ${stage === '控异动预警' ? 'pill-amber' : 'pill-up'}" style="font-size:10.5px;">${esc(capStr)}</span>
+        <span class="meta">${esc(s.zt_stats_label)} · 10日${fmtPct(s.dev_10d_pct)} / 30日${fmtPct(s.dev_30d_pct)} · 异动${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次</span>
+      </div>`;
+    }).join("");
+    return `<div class="theme-card">
+      <div class="theme-head">
+        <div class="theme-name">${anomalyPill(stage)} <span class="pill pill-gray">${items.length}只</span></div>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
+      <div class="chip-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无此类标的</span>'}</div>
+    </div>`;
+  }).join("");
 }
 
 function renderPotentialTierCards() {
@@ -1034,7 +1108,7 @@ function renderPotentialTable() {
       <td class="center"><strong style="font-size:15px;" class="${s.potential_score >= 70 ? 'c-up' : 'c-blue'}">${Number(s.potential_score||0).toFixed(0)}</strong></td>
       <td class="center">${tierPill(s.potential_tier)}</td>
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">减持</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">减持</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}${s.real_free_mv ? ' · 实流' + fmtYuan(s.real_free_mv) : ''}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
@@ -1058,6 +1132,7 @@ function renderPotentialTable() {
   document.getElementById(id).addEventListener("input", renderPotentialTable);
   document.getElementById(id).addEventListener("change", renderPotentialTable);
 });
+renderAnomalyRadar();
 renderPotentialTierCards();
 renderPotentialTable();
 
@@ -1266,30 +1341,46 @@ function fillShareholderSection(s) {
 
 function fillTechFinSection(s) {
   const sec = document.getElementById("mTechFinSection");
-  if (!s || (!s.ma_status && !s.fin_report_type && !s.is_margin_target && !(s.ann_highlights||[]).length)) {
+  if (!s || (!s.ma_status && !s.fin_report_type && !s.is_margin_target && !(s.ann_highlights||[]).length && !s.anomaly_control_stage)) {
     sec.classList.add("hidden");
     return;
   }
   sec.classList.remove("hidden");
   document.getElementById("mTfMeta").textContent =
-    `财报期：${s.fin_report_type || '-'} ｜ ${s.is_margin_target ? '两融标的' : '非两融标的'}`;
+    `控异动基准：${s.anomaly_benchmark || '-'} ｜ 财报期：${s.fin_report_type || '-'} ｜ ${s.is_margin_target ? '两融标的' : '非两融标的'}`;
 
   const ab = document.getElementById("mAnnAlertBanner");
   const alerts = [];
   if (s.reduce_warning) alerts.push("近期发布减持计划/监管利空公告，注意接力风险");
-  if (s.anomaly_warning) alerts.push(`逼近严重异动红线（10日${fmtPct(s.gain_10d_pct)} / 30日${fmtPct(s.gain_30d_pct)}），防停牌核查`);
   if (alerts.length) {
     ab.classList.remove("hidden");
-    ab.innerHTML = `<strong>⚠️ 交易风控预警：</strong>` + esc(alerts.join("；"));
+    ab.innerHTML = `<strong>⚠️ 公告风控预警：</strong>` + esc(alerts.join("；"));
   } else {
     ab.classList.add("hidden");
   }
 
+  const anomBox = document.getElementById("mAnomalyBox");
+  if (s.anomaly_control_stage) {
+    anomBox.classList.remove("hidden");
+    const isRed = s.anomaly_control_stage === "已触严重异动" || s.anomaly_control_stage === "强控异动区";
+    const isAmb = s.anomaly_control_stage === "控异动预警";
+    anomBox.style.background = isRed ? "var(--up-soft)" : (isAmb ? "var(--amber-soft)" : "var(--blue-soft)");
+    anomBox.style.borderLeftColor = isRed ? "var(--up)" : (isAmb ? "var(--amber)" : "var(--blue)");
+    const capHtml = (s.next_day_safe_gain_pct !== null && s.next_day_safe_gain_pct !== undefined)
+      ? ` ｜ <strong>明日压异动涨幅上限：${fmtPct(s.next_day_safe_gain_pct)}</strong>${s.next_day_zt_triggers_severe ? '（明日若再涨停将触发严重异动）' : ''}`
+      : "";
+    anomBox.innerHTML = `<strong>🚦 控异动阶段：${esc(s.anomaly_control_stage)}</strong>${capHtml}<div style="margin-top:3px;font-size:12px;">${esc(s.anomaly_control_note || '')}</div>`;
+  } else {
+    anomBox.classList.add("hidden");
+  }
+
   const posTxt = s.breakout_250d ? "创250日新高" : (s.breakout_60d ? "突破60日新高" : `距年高 ${Number(s.drawdown_250d_pct||0).toFixed(1)}%`);
   const fmtOpt = (v, suf="%") => (v === null || v === undefined) ? "-" : (Number(v) >= 0 && suf==="%" ? "+" : "") + Number(v).toFixed(1) + suf;
+  const anomColor = (s.anomaly_control_stage === "已触严重异动" || s.anomaly_control_stage === "强控异动区") ? "c-up" : (s.anomaly_control_stage === "控异动预警" ? "c-amber" : "");
   const kpis = [
+    ["3日 / 10日 / 30日偏离", `${fmtPct(s.dev_3d_pct||0)} / ${fmtPct(s.dev_10d_pct||0)} / ${fmtPct(s.dev_30d_pct||0)}`, anomColor],
+    ["10日普通异动 / 明日上限", `${s.normal_anomaly_10d_count||0}/${s.normal_anomaly_10d_limit||4}次 · ${(s.next_day_safe_gain_pct!==null&&s.next_day_safe_gain_pct!==undefined)?fmtPct(s.next_day_safe_gain_pct):'—'}`, anomColor],
     ["均线 / 突破", `${s.ma_status || '-'} · ${posTxt}`, s.breakout_250d ? "c-up" : (s.ma_status === "空头反抽" ? "c-amber" : "")],
-    ["10日 / 30日涨幅", `${fmtPct(s.gain_10d_pct)} / ${fmtPct(s.gain_30d_pct)}`, s.anomaly_warning ? "c-amber" : ""],
     ["融资净买 / 余额", s.is_margin_target ? `${fmtYuan(s.margin_net_buy)} / ${fmtYuan(s.margin_balance)}` : "非两融", s.margin_net_buy > 0 ? "c-up" : (s.margin_net_buy < 0 ? "c-down" : "")],
     ["营收 / 净利同比", `${fmtOpt(s.revenue_yoy_pct)} / ${fmtOpt(s.profit_yoy_pct)}`, s.is_loss_making ? "c-down" : ((s.profit_yoy_pct||0) >= 30 ? "c-up" : "")],
     ["PE-TTM / PB / ROE", `${s.pe_ttm ?? '-'} / ${s.pb ?? '-'} / ${s.roe_pct !== null && s.roe_pct !== undefined ? s.roe_pct + '%' : '-'}`, s.is_loss_making ? "c-amber" : ""],
@@ -1318,6 +1409,7 @@ function openStockModal(code) {
     ${patternPill(s.seal_pattern)}
     ${tierPill(s.potential_tier)}
     <span class="pill pill-up">潜力分 ${Number(s.potential_score||0).toFixed(0)}</span>
+    ${s.anomaly_control_stage && s.anomaly_control_stage !== "安全区间" ? anomalyPill(s.anomaly_control_stage) : ''}
     ${s.on_lhb ? verdictPill(s.lhb_verdict) : ''}
   `;
   document.getElementById("mSub").textContent =
@@ -1364,6 +1456,7 @@ function filterByConcept(concept) {
   document.getElementById("industryFilter").value = "";
   document.getElementById("patternFilter").value = "";
   document.getElementById("boardFilter").value = "";
+  document.getElementById("anomalyFilter").value = "";
   document.getElementById("searchInput").value = concept;
   renderZtTable();
 }

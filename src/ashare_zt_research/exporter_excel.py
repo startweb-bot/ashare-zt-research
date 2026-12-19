@@ -643,20 +643,25 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     _apply_table_widths(ws_sh, [6, 10, 12, 11, 24, 13, 15, 15, 15, 15, 12, 12, 12, 12, 12, 34, 38])
 
     # ------------------------------------------------------------------
-    # Sheet 10: 趋势两融与财务公告
+    # Sheet 10: 控异动趋势与两融财报
     # ------------------------------------------------------------------
-    ws_tf = wb.create_sheet("趋势两融与财务公告")
+    ws_tf = wb.create_sheet("控异动趋势与两融财报")
     tf_headers = [
         "序号",
         "代码",
         "名称",
         "涨停统计",
+        "控异动阶段",
+        "官方基准",
+        "3日偏离(%)",
+        "10日偏离(%)",
+        "30日偏离(%)",
+        "10日异动次数",
+        "明日安全涨幅上限(%)",
+        "控异动测算说明",
         "均线格局",
         "60日/250日新高",
         "距250日高点(%)",
-        "10日涨幅(%)",
-        "30日涨幅(%)",
-        "异动红线预警",
         "两融标的",
         "融资余额(亿)",
         "融资净买(万)",
@@ -678,12 +683,17 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 st.code,
                 st.name,
                 st.zt_stats_label,
+                st.anomaly_control_stage,
+                st.anomaly_benchmark,
+                st.dev_3d_pct,
+                st.dev_10d_pct,
+                st.dev_30d_pct,
+                f"{st.normal_anomaly_10d_count}/{st.normal_anomaly_10d_limit}",
+                st.next_day_safe_gain_pct if st.next_day_safe_gain_pct is not None else "",
+                st.anomaly_control_note,
                 st.ma_status,
                 bo_txt,
                 st.drawdown_250d_pct,
-                st.gain_10d_pct,
-                st.gain_30d_pct,
-                "⚠️逼近红线" if st.anomaly_warning else "",
                 "是" if st.is_margin_target else "否",
                 round(st.margin_balance / 1e8, 2) if st.is_margin_target else "",
                 round(st.margin_net_buy / 1e4, 1) if st.is_margin_target else "",
@@ -697,32 +707,39 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             ]
         )
         r_i = i + 1
-        ws_tf.row_dimensions[r_i].height = 30
+        ws_tf.row_dimensions[r_i].height = 32
         for c_i in range(1, len(tf_headers) + 1):
             cell = ws_tf.cell(row=r_i, column=c_i)
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (5, 19, 20) else "center",
+                horizontal="left" if c_i in (12, 13, 24, 25) else "center",
                 vertical="center",
-                wrap_text=(c_i in (19, 20)),
+                wrap_text=(c_i in (12, 24, 25)),
             )
+        if st.anomaly_control_stage in ("已触严重异动", "强控异动区"):
+            ws_tf.cell(row=r_i, column=5).font = RED_FONT
+            ws_tf.cell(row=r_i, column=5).fill = RED_BG
+            ws_tf.cell(row=r_i, column=11).font = RED_FONT
+        elif st.anomaly_control_stage == "控异动预警":
+            ws_tf.cell(row=r_i, column=5).font = AMBER_FONT
+            ws_tf.cell(row=r_i, column=5).fill = AMBER_BG
         if st.breakout_250d:
-            ws_tf.cell(row=r_i, column=6).font = RED_FONT
-        if st.anomaly_warning:
-            ws_tf.cell(row=r_i, column=10).font = AMBER_FONT
-            ws_tf.cell(row=r_i, column=10).fill = AMBER_BG
+            ws_tf.cell(row=r_i, column=14).font = RED_FONT
         if st.is_margin_target and st.margin_net_buy != 0:
-            ws_tf.cell(row=r_i, column=13).font = RED_FONT if st.margin_net_buy > 0 else GREEN_FONT
+            ws_tf.cell(row=r_i, column=18).font = RED_FONT if st.margin_net_buy > 0 else GREEN_FONT
         if st.is_loss_making:
-            ws_tf.cell(row=r_i, column=16).font = GREEN_FONT
+            ws_tf.cell(row=r_i, column=21).font = GREEN_FONT
         if st.reduce_warning:
-            ws_tf.cell(row=r_i, column=19).font = RED_FONT
-            ws_tf.cell(row=r_i, column=19).fill = RED_BG
+            ws_tf.cell(row=r_i, column=24).font = RED_FONT
+            ws_tf.cell(row=r_i, column=24).fill = RED_BG
 
     ws_tf.freeze_panes = "E2"
     ws_tf.auto_filter.ref = f"A1:{get_column_letter(len(tf_headers))}{len(report.zt_stocks) + 1}"
-    _apply_table_widths(ws_tf, [6, 10, 12, 11, 14, 13, 13, 12, 12, 13, 9, 13, 13, 12, 12, 12, 10, 8, 22, 42])
+    _apply_table_widths(
+        ws_tf,
+        [6, 10, 12, 11, 14, 10, 11, 11, 11, 12, 16, 44, 14, 13, 13, 9, 13, 13, 12, 12, 12, 10, 8, 22, 42],
+    )
 
     wb.save(out)
     return out

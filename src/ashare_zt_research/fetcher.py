@@ -843,6 +843,38 @@ class AShareFetcher:
             self._write_json_cache(cache_path, result)
         return result
 
+    def fetch_benchmark_series(self, date_yyyymmdd: str) -> dict[str, dict[str, float]]:
+        """Fetch 65-day daily close series for official anomaly-deviation benchmark indices."""
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "benchmark_series.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict) and cached:
+            return cached
+
+        date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+        url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+        symbols = ("sh000002", "sz399107", "sz399102", "sh000688", "bj899050")
+        series: dict[str, dict[str, float]] = {}
+        for sym in symbols:
+            try:
+                r = self._session.get(url, params={"param": f"{sym},day,,,65,"}, timeout=self.timeout)
+                r.raise_for_status()
+                d_obj = (r.json().get("data") or {}).get(sym) or {}
+                raw = d_obj.get("day") or d_obj.get("qfqday") or []
+                idx_map: dict[str, float] = {}
+                for row in raw:
+                    if len(row) >= 3:
+                        dt = str(row[0])[:10]
+                        if dt <= date_dash:
+                            idx_map[dt] = float(row[2])
+                if idx_map:
+                    series[sym] = idx_map
+            except Exception as exc:
+                print(f"[warn] 拉取异动基准指数 {sym} 失败: {exc}")
+
+        if series:
+            self._write_json_cache(cache_path, series)
+        return series
+
     # ------------------------------------------------------------------
     # 2. Daily K-Line Trend, Breakout & 10d/30d Anomaly Redline (Tencent qfq)
     # ------------------------------------------------------------------
@@ -852,7 +884,7 @@ class AShareFetcher:
         date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
         cache_path = self._day_cache_dir(date_yyyymmdd) / "kline" / f"{c}.json"
         cached = self._read_json_cache(cache_path)
-        if cached is not None and isinstance(cached, dict):
+        if cached is not None and isinstance(cached, dict) and "recent_closes" in cached:
             return cached
 
         sym = f"{code_to_market(c).lower()}{c}"
@@ -920,6 +952,7 @@ class AShareFetcher:
                     "drawdown_250d_pct": dd_250,
                     "gain_10d_pct": gain_10d,
                     "gain_30d_pct": gain_30d,
+                    "recent_closes": [[str(row[0])[:10], float(row[2])] for row in rows[-45:]],
                 }
                 self._write_json_cache(cache_path, res)
                 return res

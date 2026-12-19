@@ -292,14 +292,16 @@ def main(argv: list[str] | None = None) -> int:
         sh_ok = sum(1 for v in shareholders_map.values() if v.get("top_holders") or v.get("holder_num"))
         print(f"    股东筹码补全完成：{sh_ok}/{len(batch_items)} 只")
 
-    # Broad market overview, 260d K-line trend/breakout, margin financing & F10 financials/announcements
+    # Broad market overview, 260d K-line trend/breakout, benchmark deviation indices, margin & F10 financials/ann
     market_overview_raw: dict = {}
+    benchmark_series: dict[str, dict[str, float]] = {}
     kline_map: dict[str, dict] = {}
     margin_map: dict[str, dict] = {}
     finance_ann_map: dict[str, dict] = {}
     if not args.no_extra_factors:
-        print("    正在拉取大盘指数与两市成交额、260日趋势突破、两融净买与最新财报/公告...")
+        print("    正在拉取大盘指数与异动基准指数、260日趋势突破、两融净买与最新财报/公告...")
         market_overview_raw = fetcher.fetch_market_overview(date_yyyymmdd)
+        benchmark_series = fetcher.fetch_benchmark_series(date_yyyymmdd)
         kline_map = fetcher.fetch_batch_kline_metrics([c for c, _ in batch_items], date_yyyymmdd)
         margin_map = fetcher.fetch_margin_financing(date_yyyymmdd)
         finance_ann_map = fetcher.fetch_batch_finance_and_ann([c for c, _ in batch_items], date_yyyymmdd)
@@ -308,7 +310,8 @@ def main(argv: list[str] | None = None) -> int:
         mg_hit = sum(1 for c, _ in batch_items if c in margin_map)
         print(
             f"    进阶因子补全完成：大盘指数 {len(market_overview_raw.get('indices') or [])} 个｜"
-            f"趋势日K {kl_ok}/{len(batch_items)}｜两融命中 {mg_hit} 只｜财务公告 {fa_ok}/{len(batch_items)}"
+            f"异动基准 {len(benchmark_series)} 个｜趋势日K {kl_ok}/{len(batch_items)}｜"
+            f"两融命中 {mg_hit} 只｜财务公告 {fa_ok}/{len(batch_items)}"
         )
 
     # Batch LHB top-5 seats: all ZT stocks on LHB + top N non-ZT LHB stocks by abs(net buy)
@@ -367,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
         kline_map=kline_map,
         margin_map=margin_map,
         finance_ann_map=finance_ann_map,
+        benchmark_series=benchmark_series,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -458,16 +462,31 @@ def main(argv: list[str] | None = None) -> int:
                     f"  - {st.name}({st.code}) {st.zt_stats_label}: {st.upcoming_unlock_date} "
                     f"({st.upcoming_unlock_days}天后) 解禁 {st.upcoming_unlock_ratio_pct:.2f}% ({st.upcoming_unlock_type})"
                 )
-        red_alerts = [st for st in report.zt_stocks if st.reduce_warning or st.anomaly_warning]
+        anomaly_alerts = [
+            st
+            for st in report.zt_stocks
+            if st.anomaly_control_stage in ("已触严重异动", "强控异动区", "控异动预警")
+        ]
+        if anomaly_alerts:
+            stage_ord = {"已触严重异动": 0, "强控异动区": 1, "控异动预警": 2}
+            anomaly_alerts.sort(key=lambda x: (stage_ord.get(x.anomaly_control_stage, 9), -x.dev_10d_pct))
+            print(f"\n🚦 控异动阶段监测（共 {len(anomaly_alerts)} 只进入控异动警戒区）:")
+            for st in anomaly_alerts:
+                cap_txt = (
+                    f"明日压异动上限 {st.next_day_safe_gain_pct:+.2f}%"
+                    if st.next_day_safe_gain_pct is not None
+                    else "已入重点监控"
+                )
+                print(
+                    f"  - [{st.anomaly_control_stage}] {st.name}({st.code}) {st.zt_stats_label} "
+                    f"| 基准:{st.anomaly_benchmark} 10日偏离{st.dev_10d_pct:+.1f}% / 30日偏离{st.dev_30d_pct:+.1f}% "
+                    f"/ 10日异动{st.normal_anomaly_10d_count}/{st.normal_anomaly_10d_limit}次 | {cap_txt}"
+                )
+        red_alerts = [st for st in report.zt_stocks if st.reduce_warning]
         if red_alerts:
-            print(f"\n🚨 减持/监管公告与异动红线预警（共 {len(red_alerts)} 只）:")
+            print(f"\n🚨 减持/监管公告排雷预警（共 {len(red_alerts)} 只）:")
             for st in red_alerts:
-                flags = []
-                if st.reduce_warning:
-                    flags.append("减持/监管公告")
-                if st.anomaly_warning:
-                    flags.append(f"异动红线(10日{st.gain_10d_pct:+.0f}%/30日{st.gain_30d_pct:+.0f}%)")
-                print(f"  - {st.name}({st.code}) {st.zt_stats_label}: {' | '.join(flags)}")
+                print(f"  - {st.name}({st.code}) {st.zt_stats_label}: {'、'.join(st.ann_tags)}")
 
     if report.policy_signals:
         print(f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条）:")
