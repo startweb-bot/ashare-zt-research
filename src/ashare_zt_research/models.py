@@ -322,6 +322,19 @@ class StockZTDetail:
     fuyao_monitor_label: str = ""  # 交易所官方异动监控标签 (严重异动 / 重点监控)
     fuyao_monitor_period: str = ""  # 官方监控区间 (YYYY-MM-DD ~ YYYY-MM-DD)
 
+    # Intraday seal-order change & break-duration detection (封单变化检测)
+    initial_seal_amount: float = 0.0  # 首次封板瞬间封单额 (元)
+    initial_seal_hands: int = 0  # 首次封板封单手数
+    peak_seal_amount: float = 0.0  # 盘中峰值封单额 (元)
+    seal_change_pct: float | None = None  # 收盘封单较初封变化 (%)
+    seal_retain_pct: float | None = None  # 收盘封单占峰值留存率 (%)
+    seal_trend_tag: str = ""  # 🔥持续加单 / 🔄回封加码 / 🔒稳固锁板 / ⚖️温和回落 / ⚠️大幅撤单
+    first_break_time: str = ""  # 首次炸板/开板时刻
+    first_hold_sec: int = 0  # 首次封板持续交易秒数
+    first_hold_label: str = ""  # 首封持续耗时中文描述
+    seal_timeline: list[dict[str, Any]] = field(default_factory=list)  # 封板-开板-收盘时间轴
+    seal_change_note: str = ""  # 一句话封单变化摘要
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         return d
@@ -343,6 +356,19 @@ class ZhaBanStock:
     zt_stats: str
     amplitude: float
     industry: str
+    # Broken-board seal-order decay & break-duration detection
+    initial_seal_amount: float = 0.0  # 最初封单额 (元)
+    initial_seal_hands: int = 0  # 最初封单手数
+    peak_seal_amount: float = 0.0  # 盘中峰值封单额 (元)
+    seal_decay_tag: str = ""  # ⚡秒炸砸穿(<1分) / 📉阶梯撤单递减 / 🎢冲高断崖衰减 / ⏰尾盘突袭炸板 / 🌊板上消耗炸板
+    first_break_time: str = ""  # 首次炸板时间
+    final_break_time: str = ""  # 彻底炸板时间
+    first_hold_sec: int = 0  # 首次封住多久炸板 (秒)
+    first_hold_label: str = ""  # 首次封住耗时 (如 12秒即炸 / 15分42秒)
+    total_hold_sec: int = 0  # 全天累计封板时长 (秒)
+    total_hold_label: str = ""  # 累计封板时长
+    seal_trajectory: str = ""  # 封单减少趋势链 (如 2.78亿 → 2.44亿 → 1.98亿 → 0)
+    seal_timeline: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

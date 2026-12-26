@@ -28,6 +28,7 @@ from .models import (
 )
 from .policy import build_policy_radar
 from .scoring import score_potential_stocks
+from .seal_monitor import apply_seal_order_analysis
 from .ths import apply_ths_cross_validation
 
 # Tags that are structural/index/regional noise rather than actionable themes
@@ -439,6 +440,7 @@ def build_daily_report(
     market_ma_scan_raw: dict[str, Any] | None = None,
     big_money_radar_raw: dict[str, Any] | None = None,
     counter_trend_raw: dict[str, Any] | None = None,
+    seal_events_raw: dict[str, dict[str, Any]] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -938,6 +940,9 @@ def build_daily_report(
 
     # 5.65 Tonghuashun (同花顺) zero-key cross-validation + optional Fuyao official API
     ths_snapshot = apply_ths_cross_validation(zt_stocks, theme_clusters, ths_sector_raw, fuyao_raw=fuyao_raw)
+
+    # 5.68 Intraday seal-order change & broken-board duration analysis
+    apply_seal_order_analysis(zt_stocks, zb_stocks, seal_events_raw or {})
 
     # 5.7 Multi-factor potential-stock scoring
     score_potential_stocks(zt_stocks, theme_clusters, policy_signals)

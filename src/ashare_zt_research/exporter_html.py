@@ -839,6 +839,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <option value="三线合一·刚突破">三线合一·刚突破</option>
           <option value="三线合一·紧密粘合">三线合一·紧密粘合</option>
         </select>
+        <select id="sealTrendFilter">
+          <option value="">全部封单变化</option>
+          <option value="add">🔥 封单加单 / 回封加码</option>
+          <option value="steady">🔒 稳固锁板</option>
+          <option value="drop">⚠️ 大幅撤单警惕</option>
+        </select>
         <span id="filterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
       </div>
       <div class="table-wrap">
@@ -853,8 +859,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <th class="num sortable" data-key="open_pct">开盘% ↕</th>
               <th class="num sortable" data-key="intraday_low_pct">盘中最低% ↕</th>
               <th class="center sortable" data-key="first_seal_time">首封 / 末封 ↕</th>
-              <th class="center sortable" data-key="break_count">炸板 ↕</th>
-              <th class="num sortable" data-key="seal_amount">封单 / 占流值 ↕</th>
+              <th class="center sortable" data-key="break_count">炸板 / 耗时 ↕</th>
+              <th class="num sortable" data-key="seal_amount">封单变化检测 ↕</th>
               <th class="num sortable" data-key="main_net_amount">主力 / 5日净流 ↕</th>
               <th class="num sortable" data-key="turnover_amount">成交 / 换手 ↕</th>
               <th class="center sortable" data-key="potential_score">潜力分 ↕</th>
@@ -913,14 +919,21 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button type="button" class="mkt-idx-btn" data-zbdt="dt" style="padding:5px 12px;font-size:12px;">仅看跌停池 ({{ sentiment.dt_count }})</button>
     </div>
     <div class="panel" id="zbSubPanel">
-      <div class="panel-title">当日炸板股池（触及涨停但收盘未封住）<small>共 {{ sentiment.zb_count }} 只 ｜ 封板率 {{ sentiment.seal_rate_pct }}%</small></div>
+      <div class="panel-title">当日炸板股池（最初封单 · 减少趋势 · 多久炸板）<small>共 {{ sentiment.zb_count }} 只 ｜ 封板率 {{ sentiment.seal_rate_pct }}%</small></div>
+      <div id="zbDecaySummary" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>代码 / 名称</th><th>行业</th><th class="num">收盘涨幅</th><th class="num">最新 / 涨停价</th>
-              <th class="center">首封时间</th><th class="center">炸板次数</th><th class="center">涨停统计</th>
-              <th class="num">振幅</th><th class="num">成交额</th><th class="num">换手率</th>
+              <th>代码 / 名称</th>
+              <th>行业</th>
+              <th class="num">最初封单 (手数)</th>
+              <th>封单减少趋势</th>
+              <th class="center">多久炸板 (首封 / 累计)</th>
+              <th class="num">收盘涨幅</th>
+              <th class="center">炸板次数</th>
+              <th class="num">振幅</th>
+              <th class="num">成交 / 换手</th>
             </tr>
           </thead>
           <tbody id="zbTbody"></tbody>
@@ -2014,6 +2027,22 @@ function maAlignMicroBadge(s) {
   return "";
 }
 
+function sealTrendPill(tag) {
+  if (!tag) return "";
+  if (tag === "🔥持续加单" || tag === "🔄回封加码") return `<span class="pill pill-up" style="font-size:10px;padding:1px 5px;">${esc(tag)}</span>`;
+  if (tag === "🔒稳固锁板") return `<span class="pill pill-blue" style="font-size:10px;padding:1px 5px;">${esc(tag)}</span>`;
+  if (tag === "⚠️大幅撤单") return `<span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">${esc(tag)}</span>`;
+  return `<span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(tag)}</span>`;
+}
+
+function zbDecayPill(tag) {
+  if (!tag) return "";
+  if (tag.includes("秒炸") || tag.includes("秒开")) return `<span class="pill pill-up" style="font-size:10.5px;">${esc(tag)}</span>`;
+  if (tag.includes("撤单") || tag.includes("断崖")) return `<span class="pill pill-amber" style="font-size:10.5px;">${esc(tag)}</span>`;
+  if (tag.includes("尾盘")) return `<span class="pill pill-purple" style="font-size:10.5px;">${esc(tag)}</span>`;
+  return `<span class="pill pill-blue" style="font-size:10.5px;">${esc(tag)}</span>`;
+}
+
 function renderZtTable() {
   const q = document.getElementById("searchInput").value.trim().toLowerCase();
   const tf = document.getElementById("themeFilter").value;
@@ -2022,6 +2051,7 @@ function renderZtTable() {
   const bf = document.getElementById("boardFilter").value;
   const af = document.getElementById("anomalyFilter").value;
   const mf = document.getElementById("maAlignFilter").value;
+  const stf = (document.getElementById("sealTrendFilter") || {}).value || "";
 
   let rows = REPORT_DATA.zt_stocks.filter(s => {
     if (tf && s.primary_theme !== tf) return false;
@@ -2035,8 +2065,11 @@ function renderZtTable() {
     if (mf === "all_4" && !(s.ma_align_stage || "").startsWith("四线")) return false;
     if (mf === "all_3" && !(s.ma_align_stage || "").startsWith("三线")) return false;
     if (mf && !["all_hits", "all_4", "all_3"].includes(mf) && s.ma_align_stage !== mf) return false;
+    if (stf === "add" && !["🔥持续加单", "🔄回封加码"].includes(s.seal_trend_tag)) return false;
+    if (stf === "steady" && s.seal_trend_tag !== "🔒稳固锁板") return false;
+    if (stf === "drop" && s.seal_trend_tag !== "⚠️大幅撤单") return false;
     if (q) {
-      const hay = [s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.process_summary, s.anomaly_control_stage, s.anomaly_control_note, s.ma_align_stage, s.ma_align_note, ...(s.concepts||[])].join(" ").toLowerCase();
+      const hay = [s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.seal_trend_tag, s.seal_change_note, s.process_summary, s.anomaly_control_stage, s.anomaly_control_note, s.ma_align_stage, s.ma_align_note, ...(s.concepts||[])].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -2072,10 +2105,13 @@ function renderZtTable() {
         <div style="font-weight:600;">${esc(s.first_seal_time)}</div>
         <div style="font-size:11px;color:var(--text-muted);">末 ${esc(s.last_seal_time)}</div>
       </td>
-      <td class="center ${s.break_count >= 2 ? 'c-amber' : ''}" style="font-weight:${s.break_count ? 700 : 400};">${s.break_count}</td>
+      <td class="center ${s.break_count >= 2 ? 'c-amber' : ''}" style="font-weight:${s.break_count ? 700 : 400};">
+        <div>${s.break_count}次</div>
+        ${s.first_break_time ? `<div style="font-size:10.5px;color:var(--amber);font-weight:500;">${esc(s.first_hold_label.replace('后于', '@').replace('开板', ''))}</div>` : '<div style="font-size:10.5px;color:var(--text-muted);">未开板</div>'}
+      </td>
       <td class="num">
-        <div style="font-weight:600;">${fmtYuan(s.seal_amount)}</div>
-        <div style="font-size:11px;color:var(--text-muted);">占流 ${s.seal_to_mv_pct.toFixed(2)}%</div>
+        <div style="font-weight:700;">${fmtYuan(s.seal_amount)} ${sealTrendPill(s.seal_trend_tag)}</div>
+        ${s.initial_seal_amount > 0 ? `<div style="font-size:11px;color:var(--text-muted);">初${fmtYuan(s.initial_seal_amount)} <span class="${(s.seal_change_pct||0) >= 0 ? 'c-up' : 'c-amber'}" style="font-weight:600;">${s.seal_change_pct !== null && s.seal_change_pct !== undefined ? (s.seal_change_pct >= 0 ? '+' : '') + Number(s.seal_change_pct).toFixed(0) + '%' : ''}</span>${s.peak_seal_amount > s.seal_amount * 1.25 ? ' · 峰' + fmtYuan(s.peak_seal_amount) : ''}</div>` : `<div style="font-size:11px;color:var(--text-muted);">占流 ${s.seal_to_mv_pct.toFixed(2)}%</div>`}
       </td>
       <td class="num">
         <div class="${s.main_net_amount >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${s.flow_source === 'sina' ? fmtYuan(s.main_net_amount) : '-'}</div>
@@ -2088,14 +2124,17 @@ function renderZtTable() {
       <td class="center">
         <span class="pill ${s.potential_score >= 70 ? 'pill-up' : (s.potential_score >= 55 ? 'pill-blue' : 'pill-gray')}">${Number(s.potential_score||0).toFixed(0)}</span>
       </td>
-      <td class="proc-cell">${esc(s.process_summary)}</td>
+      <td class="proc-cell">
+        <div>${esc(s.process_summary)}</div>
+        ${s.seal_change_note ? `<div style="font-size:11px;color:var(--blue);margin-top:3px;">📊 ${esc(s.seal_change_note)}</div>` : ''}
+      </td>
     </tr>
   `).join("");
 }
 
-["searchInput", "themeFilter", "industryFilter", "patternFilter", "boardFilter", "anomalyFilter", "maAlignFilter"].forEach(id => {
-  document.getElementById(id).addEventListener("input", renderZtTable);
-  document.getElementById(id).addEventListener("change", renderZtTable);
+["searchInput", "themeFilter", "industryFilter", "patternFilter", "boardFilter", "anomalyFilter", "maAlignFilter", "sealTrendFilter"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) { el.addEventListener("input", renderZtTable); el.addEventListener("change", renderZtTable); }
 });
 document.querySelectorAll("#ztTable th.sortable").forEach(th => {
   th.addEventListener("click", () => {
@@ -2710,20 +2749,56 @@ document.getElementById("lhbFilter").addEventListener("change", renderLhbTable);
 renderLhbTable();
 
 // Render Secondary Tabs (ZB, DT, Prev ZT)
-document.getElementById("zbTbody").innerHTML = REPORT_DATA.zb_stocks.map(z => `
-  <tr style="cursor:default;">
-    <td><strong>${esc(z.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(z.code)}</span></td>
+const zbSummaryEl = document.getElementById("zbDecaySummary");
+if (zbSummaryEl) {
+  const zbs = REPORT_DATA.zb_stocks || [];
+  const cntFast = zbs.filter(z => z.first_hold_sec > 0 && z.first_hold_sec <= 60).length;
+  const cntDecay = zbs.filter(z => (z.seal_decay_tag || "").includes("撤单") || (z.seal_decay_tag || "").includes("断崖")).length;
+  const cntLate = zbs.filter(z => (z.seal_decay_tag || "").includes("尾盘")).length;
+  const maxInit = Math.max(0, ...zbs.map(z => z.initial_seal_amount || 0));
+  zbSummaryEl.innerHTML = `
+    <span class="pill pill-up">⚡ 秒炸(&lt;1分钟) ${cntFast} 只</span>
+    <span class="pill pill-amber">📉 阶梯撤单/冲高断崖 ${cntDecay} 只</span>
+    <span class="pill pill-purple">⏰ 尾盘炸板 ${cntLate} 只</span>
+    ${maxInit > 0 ? `<span class="pill pill-gray">最大初始封单 ${fmtYuan(maxInit)}</span>` : ''}
+  `;
+}
+
+document.getElementById("zbTbody").innerHTML = REPORT_DATA.zb_stocks.map(z => {
+  const tlTip = (z.seal_timeline || []).map(ev => ev.label).join(" ｜ ");
+  const handsTxt = z.initial_seal_hands >= 10000 ? (z.initial_seal_hands / 10000).toFixed(1) + "万手" : (z.initial_seal_hands ? z.initial_seal_hands + "手" : "");
+  return `
+  <tr style="cursor:default;" title="${esc(tlTip)}">
+    <td>
+      <div><strong>${esc(z.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(z.code)}</span></div>
+      <div style="font-size:11px;color:var(--text-muted);">首封 ${esc(z.first_seal_time)} · ${esc(z.zt_stats || '0/0')}</div>
+    </td>
     <td><span class="pill pill-gray">${esc(z.industry || '其他')}</span></td>
-    <td class="num ${z.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(z.pct_chg)}</td>
-    <td class="num">${z.close_price.toFixed(2)} / ${z.limit_up_price.toFixed(2)}</td>
-    <td class="center">${esc(z.first_seal_time)}</td>
-    <td class="center c-amber" style="font-weight:700;">${z.break_count}</td>
-    <td class="center">${esc(z.zt_stats)}</td>
+    <td class="num">
+      <div style="font-weight:700;">${z.initial_seal_amount > 0 ? fmtYuan(z.initial_seal_amount) : '—'}</div>
+      <div style="font-size:11px;color:var(--text-muted);">${handsTxt}${z.peak_seal_amount > z.initial_seal_amount * 1.15 ? ' · 峰' + fmtYuan(z.peak_seal_amount) : ''}</div>
+    </td>
+    <td style="min-width:190px;max-width:270px;">
+      <div>${zbDecayPill(z.seal_decay_tag)}</div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;font-variant-numeric:tabular-nums;">${esc(z.seal_trajectory || '—')}</div>
+    </td>
+    <td class="center">
+      <div style="font-weight:700;" class="${(z.first_hold_sec > 0 && z.first_hold_sec <= 60) ? 'c-up' : 'c-amber'}">${esc(z.first_hold_label || '—')}</div>
+      <div style="font-size:11px;color:var(--text-muted);">${z.first_break_time ? '首炸 ' + esc(z.first_break_time.slice(0, 5)) : ''}${z.total_hold_label && z.break_count > 1 ? ' · 累计' + esc(z.total_hold_label) : ''}</div>
+    </td>
+    <td class="num ${z.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">
+      <div>${fmtPct(z.pct_chg)}</div>
+      <div style="font-size:11px;color:var(--text-muted);font-weight:400;">${z.close_price.toFixed(2)}/${z.limit_up_price.toFixed(2)}</div>
+    </td>
+    <td class="center c-amber" style="font-weight:700;">${z.break_count}次</td>
     <td class="num">${z.amplitude.toFixed(2)}%</td>
-    <td class="num">${fmtYuan(z.turnover_amount)}</td>
-    <td class="num">${z.turnover_rate.toFixed(1)}%</td>
+    <td class="num">
+      <div>${fmtYuan(z.turnover_amount)}</div>
+      <div style="font-size:11px;color:var(--text-muted);">换 ${z.turnover_rate.toFixed(1)}%</div>
+    </td>
   </tr>
-`).join("");
+`;
+}).join("");
 
 document.getElementById("dtTbody").innerHTML = REPORT_DATA.dt_stocks.map(d => `
   <tr style="cursor:default;">
@@ -2958,8 +3033,13 @@ function openStockModal(code) {
     `${s.market} · ${s.board_type} ｜ 所属行业：${s.industry} ｜ 昨收 ${s.pre_close.toFixed(2)} → 收盘 ${s.close_price.toFixed(2)}（+${s.pct_chg.toFixed(2)}%）`;
   const hiTxt = (s.potential_highlights||[]).join(" · ");
   const rkTxt = (s.potential_risks||[]).join(" · ");
+  const tlHtml = (s.seal_timeline && s.seal_timeline.length)
+    ? `<div style="margin-top:6px;font-size:11.5px;display:flex;gap:5px;flex-wrap:wrap;align-items:center;"><strong>封单时间轴：</strong>${s.seal_timeline.map(ev => `<span class="pill ${ev.type === 'open' ? 'pill-amber' : (ev.type === 'close' ? 'pill-blue' : 'pill-up')}" style="font-size:10.5px;">${esc(ev.label)}</span>`).join("→")}</div>`
+    : "";
   document.getElementById("mSummary").innerHTML =
     `<strong>涨停过程复盘：</strong>${esc(s.process_summary)}` +
+    (s.seal_change_note ? `<div style="margin-top:4px;font-size:12px;"><strong>封单变化检测：</strong>${sealTrendPill(s.seal_trend_tag)} ${esc(s.seal_change_note)}</div>` : "") +
+    tlHtml +
     (s.fuyao_zt_reason ? `<div style="margin-top:4px;font-size:12px;"><strong>同花顺官方涨停归因：</strong><span class="c-blue" style="font-weight:600;">${esc(s.fuyao_zt_reason)}</span>${s.fuyao_max_seal_money > 0 ? ' ｜ 盘中峰值封单 <strong>' + fmtYuan(s.fuyao_max_seal_money) + '</strong>' : ''}</div>` : "") +
     (hiTxt ? `<div style="margin-top:5px;font-size:12px;"><strong>多因子亮点：</strong>${esc(hiTxt)}${rkTxt ? ' ｜ <span class="c-amber"><strong>风控提示：</strong>' + esc(rkTxt) + '</span>' : ''}</div>` : "");
 

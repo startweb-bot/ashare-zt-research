@@ -81,12 +81,17 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "首封时间",
         "末封时间",
         "炸板次数",
-        "封单额(亿)",
+        "初封封单(亿)",
+        "峰值封单(亿)",
+        "收盘封单(亿)",
+        "封单变化(%)",
+        "封单变化趋势",
         "封单/流值(%)",
         "成交额(亿)",
         "换手率(%)",
         "流通市值(亿)",
         "涨停过程文字复盘",
+        "封单演变说明",
         "主力净流入(万)",
         "主力净占比(%)",
         "近5日主力(万)",
@@ -119,12 +124,17 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             st.first_seal_time,
             st.last_seal_time,
             st.break_count,
+            round(st.initial_seal_amount / 1e8, 2) if st.initial_seal_amount > 0 else "",
+            round(st.peak_seal_amount / 1e8, 2) if st.peak_seal_amount > 0 else "",
             round(st.seal_amount / 1e8, 2),
+            st.seal_change_pct if st.seal_change_pct is not None else "",
+            st.seal_trend_tag,
             st.seal_to_mv_pct,
             round(st.turnover_amount / 1e8, 2),
             st.turnover_rate,
             round(st.circulating_mv / 1e8, 2),
             st.process_summary,
+            st.seal_change_note,
             round(st.main_net_amount / 1e4, 1) if st.flow_source == "sina" else "",
             st.main_net_pct if st.flow_source == "sina" else "",
             round(st.main_net_5d / 1e4, 1) if st.flow_source == "sina" else "",
@@ -145,9 +155,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.border = THIN_BORDER
             if is_zebra:
                 cell.fill = ZEBRA_FILL
-            if c_idx in (23, 31, 32):
+            if c_idx in (27, 28, 36, 37):
                 cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-            elif c_idx in (3, 7, 8, 9, 10, 28, 29):
+            elif c_idx in (3, 7, 8, 9, 10, 22, 33, 34):
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             else:
                 cell.alignment = Alignment(horizontal="center", vertical="center")
@@ -160,6 +170,12 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         if st.break_count >= 2:
             ws_zt.cell(row=r_idx, column=17).font = AMBER_FONT
             ws_zt.cell(row=r_idx, column=17).fill = AMBER_BG
+        if st.seal_trend_tag in ("🔥持续加单", "🔄回封加码"):
+            ws_zt.cell(row=r_idx, column=22).font = RED_FONT
+            ws_zt.cell(row=r_idx, column=22).fill = RED_BG
+        elif st.seal_trend_tag == "⚠️大幅撤单":
+            ws_zt.cell(row=r_idx, column=22).font = AMBER_FONT
+            ws_zt.cell(row=r_idx, column=22).fill = AMBER_BG
         if st.open_pct < 0:
             ws_zt.cell(row=r_idx, column=12).font = GREEN_FONT
         elif st.open_pct > 0:
@@ -167,18 +183,18 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         if st.intraday_low_pct < 0:
             ws_zt.cell(row=r_idx, column=13).font = GREEN_FONT
         if st.flow_source == "sina":
-            ws_zt.cell(row=r_idx, column=24).font = RED_FONT if st.main_net_amount >= 0 else GREEN_FONT
+            ws_zt.cell(row=r_idx, column=29).font = RED_FONT if st.main_net_amount >= 0 else GREEN_FONT
         if st.potential_score >= 70:
-            ws_zt.cell(row=r_idx, column=27).font = RED_FONT
-            ws_zt.cell(row=r_idx, column=27).fill = RED_BG
+            ws_zt.cell(row=r_idx, column=32).font = RED_FONT
+            ws_zt.cell(row=r_idx, column=32).fill = RED_BG
         if st.on_lhb:
-            ws_zt.cell(row=r_idx, column=30).font = RED_FONT if st.lhb_net_amount >= 0 else GREEN_FONT
+            ws_zt.cell(row=r_idx, column=35).font = RED_FONT if st.lhb_net_amount >= 0 else GREEN_FONT
 
     ws_zt.freeze_panes = "D2"
     ws_zt.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(report.zt_stocks) + 1}"
     _apply_table_widths(
         ws_zt,
-        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 11, 12, 11, 10, 12, 46, 14, 12, 14, 9, 14, 18, 14, 36, 40],
+        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 12, 12, 12, 12, 14, 12, 11, 10, 12, 46, 38, 14, 12, 14, 9, 14, 18, 14, 36, 40],
     )
 
     # ------------------------------------------------------------------
@@ -287,26 +303,46 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     # ------------------------------------------------------------------
     ws_zb = wb.create_sheet("炸板股池")
     zb_headers = [
-        "序号", "代码", "名称", "所属行业", "收盘涨幅(%)", "最新价", "涨停价",
-        "首封时间", "炸板次数", "涨停统计", "振幅(%)", "成交额(亿)", "换手率(%)",
+        "序号", "代码", "名称", "所属行业", "最初封单(亿)", "最初封单(手)", "峰值封单(亿)",
+        "炸板类型", "封单减少趋势", "首封时间", "首次炸板时间", "多久炸板(首封)", "累计封板时长",
+        "炸板次数", "收盘涨幅(%)", "最新价", "涨停价", "涨停统计", "振幅(%)", "成交额(亿)", "换手率(%)",
     ]
     ws_zb.append(zb_headers)
     _style_header_row(ws_zb, 1, len(zb_headers))
     for i, z in enumerate(report.zb_stocks, start=1):
         ws_zb.append([
-            i, z.code, z.name, z.industry, z.pct_chg, z.close_price, z.limit_up_price,
-            z.first_seal_time, z.break_count, z.zt_stats, z.amplitude,
+            i, z.code, z.name, z.industry,
+            round(z.initial_seal_amount / 1e8, 2) if z.initial_seal_amount > 0 else "",
+            z.initial_seal_hands if z.initial_seal_hands > 0 else "",
+            round(z.peak_seal_amount / 1e8, 2) if z.peak_seal_amount > 0 else "",
+            z.seal_decay_tag,
+            z.seal_trajectory,
+            z.first_seal_time,
+            z.first_break_time,
+            z.first_hold_label,
+            z.total_hold_label,
+            z.break_count, z.pct_chg, z.close_price, z.limit_up_price,
+            z.zt_stats, z.amplitude,
             round(z.turnover_amount / 1e8, 2), z.turnover_rate,
         ])
         r_i = i + 1
+        ws_zb.row_dimensions[r_i].height = 26
         for c_i in range(1, len(zb_headers) + 1):
             cell = ws_zb.cell(row=r_i, column=c_i)
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
-            cell.alignment = Alignment(horizontal="center", vertical="center")
-        ws_zb.cell(row=r_i, column=5).font = RED_FONT if z.pct_chg >= 0 else GREEN_FONT
-    ws_zb.freeze_panes = "D2"
-    _apply_table_widths(ws_zb, [6, 10, 12, 14, 12, 10, 10, 12, 10, 11, 10, 12, 11])
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (8, 9) else "center",
+                vertical="center",
+                wrap_text=(c_i == 9),
+            )
+        if z.first_hold_sec > 0 and z.first_hold_sec <= 60:
+            ws_zb.cell(row=r_i, column=12).font = RED_FONT
+            ws_zb.cell(row=r_i, column=12).fill = RED_BG
+        ws_zb.cell(row=r_i, column=15).font = RED_FONT if z.pct_chg >= 0 else GREEN_FONT
+    ws_zb.freeze_panes = "E2"
+    ws_zb.auto_filter.ref = f"A1:{get_column_letter(len(zb_headers))}{len(report.zb_stocks) + 1}"
+    _apply_table_widths(ws_zb, [6, 10, 12, 13, 13, 12, 13, 17, 28, 11, 12, 14, 14, 9, 12, 9, 9, 10, 10, 11, 10])
 
     # ------------------------------------------------------------------
     # Sheet 4: 跌停股池

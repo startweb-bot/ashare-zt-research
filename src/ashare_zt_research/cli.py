@@ -19,6 +19,7 @@ from .exporter_html import export_html
 from .exporter_pages import update_pages_site
 from .fetcher import AShareFetcher, now_cst
 from .models import DailyResearchReport
+from .seal_monitor import fetch_seal_order_events
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -252,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     dt_df = fetcher.fetch_dt_pool(date_yyyymmdd)
     prev_zt_df = fetcher.fetch_prev_zt_pool(date_yyyymmdd)
     lhb_df = fetcher.fetch_lhb_summary(date_yyyymmdd) if not args.no_lhb else None
+    seal_events_raw = fetch_seal_order_events(fetcher, date_yyyymmdd)
 
     lhb_unique = lhb_df["代码"].nunique() if (lhb_df is not None and not lhb_df.empty) else 0
     print(
@@ -475,6 +477,7 @@ def main(argv: list[str] | None = None) -> int:
         market_ma_scan_raw=market_ma_scan_raw,
         big_money_radar_raw=big_money_radar_raw,
         counter_trend_raw=counter_trend_raw,
+        seal_events_raw=seal_events_raw,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
