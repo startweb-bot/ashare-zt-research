@@ -76,12 +76,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .title-wrap .sub { color: var(--text-muted); font-size: 12.5px; margin-top: 2px; }
   .topbar-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .tab-bar {
-    display: inline-flex; background: var(--surface); border: 1px solid var(--border);
-    border-radius: 10px; padding: 3px; gap: 2px;
+    display: inline-flex; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 3px; gap: 3px;
   }
   .tab-btn {
-    border: none; background: transparent; color: var(--text-muted); padding: 6px 13px;
-    border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 500; transition: all .15s;
+    border: none; background: transparent; color: var(--text-muted); padding: 6px 12px;
+    border-radius: 7px; cursor: pointer; font-size: 12.5px; font-weight: 500; transition: all .15s;
+    white-space: nowrap;
   }
   .tab-btn:hover { color: var(--text); }
   .tab-btn.active { background: var(--blue); color: #fff; }
@@ -116,7 +117,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   .panel-title {
     font-size: 15px; font-weight: 700; margin: 0 0 12px; display: flex;
-    align-items: center; justify-content: space-between; gap: 8px;
+    align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
   }
   .panel-title small { font-weight: 400; font-size: 12px; color: var(--text-muted); }
 
@@ -142,23 +143,77 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .ladder-badge.neutral { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
   .chip-list { display: flex; flex-wrap: wrap; gap: 7px; }
   .stock-chip {
-    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
-    border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2);
+    display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 5px 10px;
+    border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
     cursor: pointer; font-size: 12.5px; transition: all .15s;
   }
   .stock-chip:hover { border-color: var(--blue); transform: translateY(-1px); background: var(--blue-soft); }
-  .stock-chip .nm { font-weight: 600; }
-  .stock-chip .meta { font-size: 11px; color: var(--text-muted); }
+  .stock-chip .nm { font-weight: 700; white-space: nowrap; }
+  .stock-chip .meta { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+
+  /* Two-row structured stock mini-cards (prevents pill/name wrapping & clarifies hierarchy) */
+  .stock-list { display: flex; flex-direction: column; gap: 7px; }
+  .stock-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 8px; flex: 1; min-width: 0;
+  }
+  .stock-item {
+    display: flex; flex-direction: column; gap: 5px;
+    padding: 8px 11px; border-radius: 9px;
+    border: 1px solid var(--border); background: var(--surface);
+    cursor: pointer; transition: border-color .15s, background .15s, transform .12s;
+  }
+  .stock-item:hover { border-color: var(--blue); background: var(--blue-soft); transform: translateY(-1px); }
+  .stock-item.static { cursor: default; }
+  .stock-item.static:hover { transform: none; border-color: var(--border); background: var(--surface); }
+  .si-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; min-width: 0;
+  }
+  .si-left {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0;
+  }
+  .si-name { font-weight: 700; font-size: 13.5px; color: var(--text); white-space: nowrap; }
+  .si-metric {
+    font-weight: 700; font-size: 13px; white-space: nowrap; flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .si-sector {
+    display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0;
+  }
+  .si-sec-tag {
+    display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px;
+    font-size: 11px; font-weight: 500; white-space: nowrap; flex-shrink: 0; line-height: 1.35;
+    background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border);
+  }
+  .si-sec-tag.concept {
+    background: var(--blue-soft); color: var(--blue); border-color: transparent;
+  }
+  .si-sub {
+    font-size: 11.5px; color: var(--text-muted); white-space: nowrap; flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 640px) {
+    .si-row { flex-wrap: wrap; }
+    .ladder-row { flex-direction: column; }
+  }
 
   /* Theme cards */
-  .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(390px, 1fr)); gap: 13px; }
+  .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 14px; }
+  .theme-grid.grid-2-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 1024px) {
+    .theme-grid { grid-template-columns: 1fr; }
+    .theme-grid.grid-2-cards { grid-template-columns: 1fr; }
+  }
   .theme-card {
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; padding: 13px 14px;
+    min-width: 0;
   }
-  .theme-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; }
-  .theme-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .theme-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+  .theme-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .pill {
-    display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 600;
+    display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 99px;
+    font-size: 11px; font-weight: 600; white-space: nowrap; flex-shrink: 0; line-height: 1.35;
   }
   .pill-up { background: var(--up-soft); color: var(--up); }
   .pill-blue { background: var(--blue-soft); color: var(--blue); }
@@ -376,7 +431,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
     <div class="panel" id="maAlignRadarPanel">
       <div class="panel-title">🧲 今日四线合一 / 三线合一雷达（均线粘合与突破）<small>四线=MA5/10/20/60，三线=MA5/10/20；同时区分「刚突破（前期粘合+一阳穿线起爆）」与「紧密粘合（离散度≤3%）」</small></div>
-      <div class="theme-grid" id="maAlignRadarGrid"></div>
+      <div class="theme-grid grid-2-cards" id="maAlignRadarGrid"></div>
     </div>
     <div class="panel">
       <div class="panel-title">多因子潜力观察分组 <small>综合主力/特大单资金(30) + 封板质量(25) + 龙虎榜筹码(20) + 题材政策共振(15) + 换手健康度(10)，仅供参考非投资建议</small></div>
@@ -431,7 +486,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <section id="tab-ma-scan-tab" class="hidden">
     <div class="panel">
       <div class="panel-title">🌐 全市场 A 股四线合一 / 三线合一雷达（不限于涨停股）<small id="maScanMeta">扫描全市场非 ST A 股，按「四线=MA5/10/20/60、三线=MA5/10/20」同时捕获刚放量突破启动与极度粘合潜伏标的</small></div>
-      <div class="theme-grid" id="marketMaSummaryGrid"></div>
+      <div class="theme-grid grid-2-cards" id="marketMaSummaryGrid"></div>
     </div>
     <div class="panel">
       <div class="panel-title">全市场四线/三线合一精选明细 <small>点击今日涨停股可直接弹窗看 1 分钟分时；已过滤成交额过低的僵尸票</small></div>
@@ -881,12 +936,24 @@ const sectorMicroTag = (ind, theme) => {
   const i = (ind || "").trim();
   const t = (theme || "").trim();
   let html = "";
-  if (i && i !== "其他") html += ` <span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(i)}</span>`;
+  if (i && i !== "其他") html += `<span class="si-sec-tag">${esc(i)}</span>`;
   if (t && t !== i && t !== "独立/公告题材" && t !== "其他/独立题材") {
-    html += ` <span class="pill pill-blue" style="font-size:10px;padding:1px 5px;">${esc(t)}</span>`;
+    html += `<span class="si-sec-tag concept">${esc(t)}</span>`;
   }
   return html;
 };
+const renderStockItem = ({ name, badgesHtml = "", metricHtml = "", sectorHtml = "", subText = "", clickAttr = "", title = "", isStatic = false }) => `
+  <div class="stock-item${isStatic ? ' static' : ''}" ${clickAttr}${title ? ` title="${esc(title)}"` : ''}>
+    <div class="si-row">
+      <div class="si-left"><span class="si-name">${esc(name)}</span>${badgesHtml}</div>
+      ${metricHtml ? `<div class="si-metric">${metricHtml}</div>` : ''}
+    </div>
+    ${(sectorHtml || subText) ? `<div class="si-row">
+      <div class="si-sector">${sectorHtml}</div>
+      ${subText ? `<div class="si-sub">${esc(subText)}</div>` : ''}
+    </div>` : ''}
+  </div>
+`;
 const sectorShortText = (s) => {
   if (!s) return "";
   const i = (s.industry || "").trim();
@@ -998,10 +1065,14 @@ function renderPolicySignalCard(sig) {
   const chips = (sig.matched_zt_codes || []).map(code => {
     const s = stockByCode[code];
     if (!s) return "";
-    return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
-      <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
-      <span class="meta">${esc(s.zt_stats_label)}</span>
-    </div>`;
+    return renderStockItem({
+      name: s.name,
+      badgesHtml: boardPermMicroBadge(s.board_type),
+      metricHtml: `<span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>`,
+      sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
+      subText: `首封${s.first_seal_time.slice(0, 5)} · ${s.seal_pattern}`,
+      clickAttr: `onclick="openStockModal('${s.code}')"`,
+    });
   }).join("");
   const sampleItems = (sig.sample_items && sig.sample_items.length)
     ? sig.sample_items.slice(0, 3)
@@ -1028,7 +1099,7 @@ function renderPolicySignalCard(sig) {
     </div>
     ${fundDetail}
     ${titlesHtml}
-    <div class="chip-list" style="margin-top:8px;">
+    <div class="stock-list" style="margin-top:8px;">
       ${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日暂无直接共振涨停股（可关注后续发酵）</span>'}
     </div>
   </div>`;
@@ -1182,22 +1253,23 @@ function renderBigMoneyRadar() {
     if (dtBadge) {
       dtBadge.innerHTML = `<span class="pill pill-blue">📅 交易日：${esc(hw.trade_date)}</span> <span class="pill pill-gray">权重基准：${esc(hw.weight_date || '-')}</span> <span class="pill ${hw.total_main_net_yi >= 0 ? 'pill-up' : 'pill-amber'}">Top30主力合计 ${hw.total_main_net_yi >= 0 ? '+' : ''}${Number(hw.total_main_net_yi).toFixed(2)}亿 (涨${hw.up_count}/跌${hw.down_count})</span>`;
     }
-    const buildHwChips = (arr, isUp) => (arr || []).map(x => `
-      <div class="stock-chip" style="cursor:default;">
-        <span class="nm">${esc(x.name)}</span>${sectorMicroTag(x.industry, (x.concepts||[])[0] || "")}
-        <span class="pill ${isUp ? 'pill-up' : 'pill-gray'}" style="font-size:10.5px;${!isUp ? 'color:var(--down);' : ''}">${fmtPct(x.pct_chg)}</span>
-        <span class="meta">权重${Number(x.weight_pct).toFixed(2)}% · 主力${fmtYuan(x.main_net_amount)}</span>
-      </div>
-    `).join("") || `<span style="font-size:11.5px;color:var(--text-muted);">—</span>`;
+    const buildHwChips = (arr, isUp) => (arr || []).map(x => renderStockItem({
+      name: x.name,
+      badgesHtml: `<span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">权重${Number(x.weight_pct).toFixed(2)}%</span>`,
+      metricHtml: `<span class="${isUp ? 'c-up' : 'c-down'}">${fmtPct(x.pct_chg)}</span>`,
+      sectorHtml: sectorMicroTag(x.industry, (x.concepts || [])[0] || ""),
+      subText: `主力${fmtYuan(x.main_net_amount)} · 贡献${x.index_impact_bps >= 0 ? '+' : ''}${Number(x.index_impact_bps).toFixed(2)}`,
+      isStatic: true,
+    })).join("") || `<span style="font-size:11.5px;color:var(--text-muted);">—</span>`;
 
     document.getElementById("bmHwHighlightGrid").innerHTML = `
       <div class="theme-card">
         <div class="theme-head"><div class="theme-name">📈 权重护盘拉动指数 Top 4</div><span class="pill pill-up">📅 ${esc(hw.trade_date)}</span></div>
-        <div class="chip-list">${buildHwChips(hw.top_boosters, true)}</div>
+        <div class="stock-list">${buildHwChips(hw.top_boosters, true)}</div>
       </div>
       <div class="theme-card">
         <div class="theme-head"><div class="theme-name">📉 权重压盘拖累指数 Top 4</div><span class="pill pill-amber">📅 ${esc(hw.trade_date)}</span></div>
-        <div class="chip-list">${buildHwChips(hw.top_draggers, false)}</div>
+        <div class="stock-list">${buildHwChips(hw.top_draggers, false)}</div>
       </div>
     `;
     renderHeavyweightTable();
@@ -1336,14 +1408,18 @@ ladderBox.innerHTML = Object.entries(REPORT_DATA.ladder).map(([bucket, codes]) =
   const cls = bucket.includes("连板") ? "" : (bucket.includes("反包") ? "secondary" : "neutral");
   const chips = codes.map(code => {
     const s = stockByCode[code];
-    return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
-      <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
-      <span class="meta">${esc(s.first_seal_time.slice(0,5))} · ${esc(s.seal_pattern)}</span>
-    </div>`;
+    return renderStockItem({
+      name: s.name,
+      badgesHtml: boardPermMicroBadge(s.board_type),
+      metricHtml: `<span class="c-up">+${s.pct_chg.toFixed(1)}%</span>`,
+      sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
+      subText: `${s.first_seal_time.slice(0, 5)} · ${s.seal_pattern}`,
+      clickAttr: `onclick="openStockModal('${s.code}')"`,
+    });
   }).join("");
   return `<div class="ladder-row">
     <div class="ladder-badge ${cls}">${esc(bucket)} (${codes.length})</div>
-    <div class="chip-list">${chips}</div>
+    <div class="stock-grid">${chips}</div>
   </div>`;
 }).join("");
 
@@ -1388,13 +1464,16 @@ function renderThsCrossPanel() {
   }).join("");
 
   const ledStocks = REPORT_DATA.zt_stocks.filter(s => (s.ths_led_boards || []).length > 0);
-  const ledChips = ledStocks.map(s => `
-    <div class="stock-chip" onclick="openStockModal('${s.code}')">
-      <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, "")}
-      <span class="pill pill-up" style="font-size:10.5px;">${esc(s.ths_led_boards[0])}${s.ths_led_boards.length > 1 ? ' +' + (s.ths_led_boards.length - 1) : ''}</span>
-      <span class="meta">${esc(s.zt_stats_label)}${s.ths_board_net_yi !== null && s.ths_board_net_yi !== undefined ? ' · 板块净额' + (s.ths_board_net_yi >= 0 ? '+' : '') + Number(s.ths_board_net_yi).toFixed(1) + '亿' : ''}</span>
-    </div>
-  `).join("");
+  const ledChips = ledStocks.map(s => renderStockItem({
+    name: s.name,
+    badgesHtml: `<span class="pill pill-up" style="font-size:10.5px;">${esc(s.ths_led_boards[0])}${s.ths_led_boards.length > 1 ? ' +' + (s.ths_led_boards.length - 1) : ''}</span>`,
+    metricHtml: `<span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>`,
+    sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
+    subText: s.ths_board_net_yi !== null && s.ths_board_net_yi !== undefined
+      ? `板块净额${s.ths_board_net_yi >= 0 ? '+' : ''}${Number(s.ths_board_net_yi).toFixed(1)}亿`
+      : `首封${s.first_seal_time.slice(0, 5)}`,
+    clickAttr: `onclick="openStockModal('${s.code}')"`,
+  })).join("");
 
   grid.innerHTML = `
     <div class="theme-card">
@@ -1404,7 +1483,7 @@ function renderThsCrossPanel() {
     <div class="theme-card">
       <div class="theme-head"><div class="theme-name">涨停股 × 同花顺官方「领涨股」印证</div><span class="pill pill-up">${ledStocks.length}只命中</span></div>
       <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">以下当日涨停标的在同花顺概念/行业实时榜单中位列全板块第 1 领涨股，具备更强双源情绪辨识度：</div>
-      <div class="chip-list">${ledChips || '<span style="font-size:12px;color:var(--text-muted);">当日暂无直接重合的领涨股</span>'}</div>
+      <div class="stock-list" style="max-height:360px;overflow-y:auto;">${ledChips || '<span style="font-size:12px;color:var(--text-muted);">当日暂无直接重合的领涨股</span>'}</div>
     </div>
   `;
 }
@@ -1417,11 +1496,15 @@ themeGrid.innerHTML = REPORT_DATA.theme_clusters.map(cl => {
     const s = stockByCode[code];
     const bTag = s.consecutive_boards >= 2
       ? `<span class="pill pill-up">${esc(s.zt_stats_label)}</span>`
-      : (s.zt_stats_label !== "首板" ? `<span class="pill pill-amber">${esc(s.zt_stats_label)}</span>` : "");
-    return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
-      <span class="nm">${esc(s.name)}</span>${bTag}${sectorMicroTag(s.industry, "")}
-      <span class="meta">${esc(s.first_seal_time.slice(0,5))}</span>
-    </div>`;
+      : (s.zt_stats_label !== "首板" ? `<span class="pill pill-amber">${esc(s.zt_stats_label)}</span>` : `<span class="pill pill-gray">首板</span>`);
+    return renderStockItem({
+      name: s.name,
+      badgesHtml: boardPermMicroBadge(s.board_type),
+      metricHtml: bTag,
+      sectorHtml: sectorMicroTag(s.industry, ""),
+      subText: `首封${s.first_seal_time.slice(0, 5)} · 封${fmtYuan(s.seal_amount)}`,
+      clickAttr: `onclick="openStockModal('${s.code}')"`,
+    });
   }).join("");
   const thsLine = cl.ths_board_name
     ? `<div style="font-size:11.5px;margin-bottom:8px;padding:4px 8px;border-radius:6px;background:var(--bg);color:var(--text-muted);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1443,7 +1526,7 @@ themeGrid.innerHTML = REPORT_DATA.theme_clusters.map(cl => {
       <span>总成交 ${fmtYuan(cl.total_turnover_amount)}</span>
     </div>
     ${thsLine}
-    <div class="chip-list">${chips}</div>
+    <div class="stock-list">${chips}</div>
   </div>`;
 }).join("");
 
@@ -1635,16 +1718,18 @@ function renderAnomalyRadar() {
   const anyHit = REPORT_DATA.zt_stocks.some(s => ["已触严重异动", "强控异动区", "控异动预警"].includes(s.anomaly_control_stage));
   if (!anyHit) {
     const normList = REPORT_DATA.zt_stocks.filter(s => s.anomaly_control_stage === "普通异动区");
-    const normChips = normList.slice(0, 10).map(s => `
-      <div class="stock-chip" onclick="openStockModal('${s.code}')">
-        <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
-        <span class="meta">3日偏离${fmtPct(s.dev_3d_pct)}</span>
-      </div>
-    `).join("");
+    const normChips = normList.slice(0, 10).map(s => renderStockItem({
+      name: s.name,
+      badgesHtml: boardPermMicroBadge(s.board_type),
+      metricHtml: `<span class="c-up">3日${fmtPct(s.dev_3d_pct)}</span>`,
+      sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
+      subText: `${s.zt_stats_label} · 异动${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次`,
+      clickAttr: `onclick="openStockModal('${s.code}')"`,
+    })).join("");
     grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;">
       <div class="theme-head"><div class="theme-name"><span class="pill pill-blue">全市场控异动状态温和</span></div><span class="pill pill-gray">普通异动区 ${normList.length} 只</span></div>
       <div style="font-size:12px;color:var(--text-muted);margin-bottom:${normList.length ? '8px' : '0'};">当日涨停股均未触及严重异动或强控异动阈值（10日+100% / 30日+200% / 10日同向4次或3次）。${normList.length ? '以下为进入普通3日异动区标的：' : ''}</div>
-      ${normChips ? `<div class="chip-list">${normChips}</div>` : ''}
+      ${normChips ? `<div class="stock-grid">${normChips}</div>` : ''}
     </div>`;
     return;
   }
@@ -1656,18 +1741,22 @@ function renderAnomalyRadar() {
       const capStr = (s.next_day_safe_gain_pct !== null && s.next_day_safe_gain_pct !== undefined)
         ? `明日安全≤${fmtPct(s.next_day_safe_gain_pct)}`
         : `10日${fmtPct(s.dev_10d_pct)}`;
-      return `<div class="stock-chip" onclick="openStockModal('${s.code}')" title="${esc(s.anomaly_control_note||'')}">
-        <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
-        <span class="pill ${stage === '控异动预警' ? 'pill-amber' : 'pill-up'}" style="font-size:10.5px;">${esc(capStr)}</span>
-        <span class="meta">${esc(s.zt_stats_label)} · 10日${fmtPct(s.dev_10d_pct)} / 30日${fmtPct(s.dev_30d_pct)} · 异动${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次</span>
-      </div>`;
+      return renderStockItem({
+        name: s.name,
+        badgesHtml: `${boardPermMicroBadge(s.board_type)}<span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(s.zt_stats_label)}</span>`,
+        metricHtml: `<span class="pill ${stage === '控异动预警' ? 'pill-amber' : 'pill-up'}">${esc(capStr)}</span>`,
+        sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
+        subText: `10日${fmtPct(s.dev_10d_pct)} / 30日${fmtPct(s.dev_30d_pct)} · ${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次`,
+        clickAttr: `onclick="openStockModal('${s.code}')"`,
+        title: s.anomaly_control_note || "",
+      });
     }).join("");
     return `<div class="theme-card">
       <div class="theme-head">
         <div class="theme-name">${anomalyPill(stage)} <span class="pill pill-gray">${items.length}只</span></div>
       </div>
       <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
-      <div class="chip-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无此类标的</span>'}</div>
+      <div class="stock-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无此类标的</span>'}</div>
     </div>`;
   }).join("");
 }
@@ -1705,18 +1794,22 @@ function renderMaAlignRadar() {
       const sp = is4 ? s.ma4_spread_pct : s.ma3_spread_pct;
       const preSp = is4 ? s.ma4_pre_min_spread_pct : s.ma3_pre_min_spread_pct;
       const pillCls = stage === "四线合一·刚突破" ? "pill-up" : (stage === "四线合一·紧密粘合" ? "pill-purple" : (stage === "三线合一·刚突破" ? "pill-blue" : "pill-amber"));
-      return `<div class="stock-chip" onclick="openStockModal('${s.code}')" title="${esc(s.ma_align_note||'')}">
-        <span class="nm">${esc(s.name)}</span>${boardPermMicroBadge(s.board_type)}${sectorMicroTag(s.industry, s.primary_theme)}
-        <span class="pill ${pillCls}" style="font-size:10.5px;">最紧${Number(preSp).toFixed(1)}% · 量${Number(s.vol_ratio_5d||1).toFixed(1)}x</span>
-        <span class="meta">${esc(s.zt_stats_label)} · 当前离散${Number(sp).toFixed(1)}%</span>
-      </div>`;
+      return renderStockItem({
+        name: s.name,
+        badgesHtml: `${boardPermMicroBadge(s.board_type)}${volSurgeMicroBadge(s.volume_surge_tag)}<span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(s.zt_stats_label)}</span>`,
+        metricHtml: `<span class="pill ${pillCls}">最紧${Number(preSp).toFixed(1)}% · 量${Number(s.vol_ratio_5d || 1).toFixed(1)}x</span>`,
+        sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
+        subText: `当前离散${Number(sp).toFixed(1)}% · 额${fmtYuan(s.turnover_amount)}`,
+        clickAttr: `onclick="openStockModal('${s.code}')"`,
+        title: s.ma_align_note || "",
+      });
     }).join("");
     return `<div class="theme-card">
       <div class="theme-head">
         <div class="theme-name">${maAlignPill(stage)} <span class="pill pill-gray">${items.length}只</span></div>
       </div>
       <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
-      <div class="chip-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无此类标的</span>'}</div>
+      <div class="stock-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无此类标的</span>'}</div>
     </div>`;
   }).join("");
 }
@@ -1734,19 +1827,20 @@ function renderPotentialTierCards() {
     const items = REPORT_DATA.zt_stocks
       .filter(s => s.potential_tier === tierName)
       .sort((a, b) => (b.potential_score - a.potential_score) || (b.main_net_amount - a.main_net_amount));
-    const chips = items.slice(0, 8).map(s => `
-      <div class="stock-chip" onclick="openStockModal('${s.code}')">
-        <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
-        <span class="pill ${s.potential_score >= 70 ? 'pill-up' : 'pill-blue'}" style="font-size:10.5px;">${Number(s.potential_score||0).toFixed(0)}分</span>
-        <span class="meta">${esc(s.zt_stats_label)} · 主力${s.flow_source==='sina'?fmtYuan(s.main_net_amount):'-'}</span>
-      </div>
-    `).join("");
+    const chips = items.slice(0, 8).map(s => renderStockItem({
+      name: s.name,
+      badgesHtml: `${boardPermMicroBadge(s.board_type)}<span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(s.zt_stats_label)}</span>`,
+      metricHtml: `<span class="pill ${s.potential_score >= 70 ? 'pill-up' : 'pill-blue'}">${Number(s.potential_score || 0).toFixed(0)}分</span>`,
+      sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
+      subText: `主力${s.flow_source === 'sina' ? fmtYuan(s.main_net_amount) : '-'} · 封${fmtYuan(s.seal_amount)}`,
+      clickAttr: `onclick="openStockModal('${s.code}')"`,
+    })).join("");
     return `<div class="theme-card">
       <div class="theme-head">
         <div class="theme-name">${tierPill(tierName)} <span class="pill pill-gray">${items.length}只</span></div>
       </div>
       <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
-      <div class="chip-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无符合标的</span>'}</div>
+      <div class="stock-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无符合标的</span>'}</div>
     </div>`;
   }).join("");
 }
@@ -1836,22 +1930,23 @@ function renderMarketMaScanSummary() {
     const chips = items.slice(0, 10).map(x => {
       const sp = is4 ? x.ma4_spread_pct : x.ma3_spread_pct;
       const clickAttr = x.is_zt_today ? `onclick="openStockModal('${x.code}')"` : `onclick="document.getElementById('maScanSearch').value='${esc(x.code)}';renderMarketMaScanTable();"`;
-      return `<div class="stock-chip" ${clickAttr} title="${esc(x.ma_align_note||'')}">
-        <span class="nm">${esc(x.name)}</span>
-        ${boardPermMicroBadge(x.board_type)}
-        ${volSurgeMicroBadge(x.volume_surge_tag)}
-        ${x.industry ? '<span class="pill pill-gray" style="font-size:10px;padding:1px 4px;">' + esc(x.industry) + '</span>' : ''}${(x.concepts && x.concepts.length) ? '<span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">' + esc(x.concepts[0]) + '</span>' : ''}
-        ${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}
-        ${x.fuyao_hot_rank > 0 ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}
-        <span class="meta">${fmtPct(x.pct_chg)} · 离散${Number(sp).toFixed(1)}% · 量${Number(x.vol_ratio_5d||1).toFixed(1)}x</span>
-      </div>`;
+      const badges = `${boardPermMicroBadge(x.board_type)}${volSurgeMicroBadge(x.volume_surge_tag)}${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 5px;">涨停</span>' : ''}${x.fuyao_hot_rank > 0 ? '<span class="pill pill-up" style="font-size:10px;padding:1px 5px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}`;
+      return renderStockItem({
+        name: x.name,
+        badgesHtml: badges,
+        metricHtml: `<span class="${x.pct_chg >= 0 ? 'c-up' : 'c-down'}">${fmtPct(x.pct_chg)}</span>`,
+        sectorHtml: sectorMicroTag(x.industry, (x.concepts || [])[0] || ""),
+        subText: `离散${Number(sp).toFixed(1)}% · 量${Number(x.vol_ratio_5d || 1).toFixed(1)}x · 额${fmtYuan(x.turnover_amount)}`,
+        clickAttr,
+        title: x.ma_align_note || "",
+      });
     }).join("");
     return `<div class="theme-card">
       <div class="theme-head">
         <div class="theme-name">${maAlignPill(stage)} <span class="pill pill-gray">全市场 ${totalCnt} 只</span></div>
       </div>
       <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
-      <div class="chip-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无符合高质量条件的标的</span>'}</div>
+      <div class="stock-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无符合高质量条件的标的</span>'}</div>
     </div>`;
   }).join("");
 }
