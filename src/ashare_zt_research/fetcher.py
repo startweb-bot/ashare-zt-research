@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -522,6 +523,139 @@ class AShareFetcher:
                         )
         except Exception as exc:
             print(f"[warn] 拉取同花顺全球快讯失败: {exc}")
+
+        # 4. State-owned big banks, insurers & central SOE major fund/equity investment announcements
+        #    (e.g. ICBC/ABC 10B/5B RMB commitments to 100B national cybersecurity/AI funds)
+        try:
+            state_giants = (
+                "601398,601288,601988,601939,601328,601658,"
+                "601628,601318,601601,601336,601319,"
+                "600941,601728,600050,601857,600028,601088,601985,"
+                "601668,601390,601186,601766,600760,601600,600900,600030"
+            )
+            ann_begin = (end_dt - timedelta(days=8)).strftime("%Y-%m-%d")
+            ann_end = upper_str
+            ann_list: list[dict[str, Any]] = []
+            for p_idx in range(1, 5):
+                r_ann = self._session.get(
+                    "https://np-anotice-stock.eastmoney.com/api/security/ann",
+                    params={
+                        "page_size": 50,
+                        "page_index": p_idx,
+                        "ann_type": "A",
+                        "begin_time": ann_begin,
+                        "end_time": ann_end,
+                        "stock_list": state_giants,
+                    },
+                    timeout=self.timeout,
+                )
+                r_ann.raise_for_status()
+                batch_items = (r_ann.json().get("data") or {}).get("list") or []
+                ann_list.extend(batch_items)
+                if len(batch_items) < 50:
+                    break
+                time.sleep(0.15)
+            invest_kws = ("对外投资", "投资基金", "产业基金", "引导基金", "合伙企业", "认缴", "出资", "共同设立", "参与设立", "发起设立", "增资")
+            skip_kws = ("募集资金专户", "债券", "理财", "定期存款", "分红", "赎回", "核准", "验资", "发行情况", "法律意见书", "合规性")
+            matched_anns = [
+                it
+                for it in ann_list
+                if any(k in str(it.get("title") or "") for k in invest_kws)
+                and not any(bad in str(it.get("title") or "") for bad in skip_kws)
+            ]
+            for it in matched_anns[:8]:
+                art_code = str(it.get("art_code") or "").strip()
+                raw_title = str(it.get("title") or "").strip()
+                disp_time = str(it.get("display_time") or "").strip()
+                pub_d = disp_time[:16] if len(disp_time) >= 10 else str(it.get("notice_date") or "")[:10]
+                c_obj = (it.get("codes") or [{}])[0]
+                scode = str(c_obj.get("stock_code") or "").zfill(6)
+                sname = str(c_obj.get("short_name") or "").strip()
+                full_body = ""
+                if art_code:
+                    # Primary: static CDN official PDF (fast, reliable, complete multi-page text)
+                    try:
+                        from pypdf import PdfReader
+
+                        time.sleep(0.15)
+                        r_pdf = self._session.get(
+                            f"https://pdf.dfcfw.com/pdf/H2_{art_code}_1.pdf",
+                            timeout=max(self.timeout, 15),
+                        )
+                        if r_pdf.status_code == 200 and r_pdf.content.startswith(b"%PDF"):
+                            reader = PdfReader(io.BytesIO(r_pdf.content))
+                            raw_txt = "\n".join((p.extract_text() or "") for p in reader.pages[:4])
+                            full_body = re.sub(r"\s+", " ", raw_txt).strip()
+                    except Exception:
+                        full_body = ""
+                    # Fallback: Eastmoney announcement text API
+                    if not full_body:
+                        body_parts: list[str] = []
+                        for pg in (1, 2):
+                            try:
+                                time.sleep(0.25)
+                                rd = self._session.get(
+                                    "https://np-cnotice-stock.eastmoney.com/api/content/ann",
+                                    params={"art_code": art_code, "client_source": "web", "page_index": pg},
+                                    headers={"Referer": "https://data.eastmoney.com/"},
+                                    timeout=self.timeout,
+                                )
+                                if rd.status_code != 200:
+                                    break
+                                d_data = rd.json().get("data") or {}
+                                txt = re.sub(r"\s+", " ", str(d_data.get("notice_content") or "")).strip()
+                                if txt:
+                                    body_parts.append(txt)
+                                if int(d_data.get("page_size") or 1) <= pg:
+                                    break
+                            except Exception:
+                                break
+                        full_body = " ".join(body_parts)
+
+                # Normalize PDF line-wrap spaces inside Chinese prose & numbers
+                if full_body:
+                    full_body = re.sub(r"[\uf000-\uf8ff]+", "·", full_body)
+                    full_body = re.sub(r"(?<=[\u4e00-\u9fff（《“、，。；：])\s+(?=[\u4e00-\u9fff）》”、，。；：])", "", full_body)
+                    full_body = re.sub(r"(\d)\s+(万亿|亿|万元|元|家|票)", r"\1\2", full_body)
+                    full_body = re.sub(r"(\d),(\d{3})", r"\1\2", full_body)
+                    full_body = re.sub(r"证券代码[:：]\s*\d{6}\s*证券简称[:：]\S+\s*公告编号[:：]\S+\s*\d*", " ", full_body)
+                    full_body = re.sub(r"\s+", " ", full_body).strip()
+
+                # Strip standard legal boilerplate so summary starts right at "重要内容提示" / core investment terms
+                clean_body = full_body
+                for marker in ("重要内容提示：", "重要内容提示:", "一、本次投资概述", "一、对外投资概述", "一、投资概述"):
+                    idx = clean_body.find(marker)
+                    if idx >= 0:
+                        clean_body = clean_body[idx:]
+                        break
+                # Only keep announcements that actually mention 亿元-scale fund/equity investments
+                if not full_body or ("基金" not in full_body and "亿元" not in full_body and "投资" not in raw_title):
+                    continue
+                if "亿元" not in full_body and "万亿" not in full_body:
+                    continue
+                # Build descriptive title if original title is generic ("关于对外投资的公告")
+                disp_title = raw_title
+                if "对外投资" in raw_title and sname:
+                    m_fund = re.search(r"(?:向|设立|参设|投资|认缴)([^，。；（）]{3,24}(?:基金|合伙企业|有限公司))", clean_body)
+                    m_amt = re.search(r"出资\s*(\d+(?:\.\d+)?(?:万亿|亿)元)", clean_body)
+                    m_scale = re.search(r"(?:总规模|规模达?)\s*(\d+(?:\.\d+)?(?:万亿|亿)元)", clean_body)
+                    if m_fund or m_amt:
+                        fund_part = m_fund.group(1) if m_fund else "产业基金"
+                        amt_part = f"出资{m_amt.group(1)}" if m_amt else "大额出资"
+                        scale_part = f"（基金总规模{m_scale.group(1)}）" if m_scale else f"（{raw_title.split(':')[-1]}）"
+                        disp_title = f"{sname}公告：拟向{fund_part}{amt_part}{scale_part}"
+                ann_url = f"https://data.eastmoney.com/notices/detail/{scode}/{art_code}.html" if (scode and art_code) else ""
+                results.append(
+                    {
+                        "title": disp_title,
+                        "content": clean_body[:1200],
+                        "pub_date": pub_d or upper_str,
+                        "url": ann_url,
+                        "source": "国家队/大行公告",
+                    }
+                )
+        except Exception as exc:
+            print(f"[warn] 拉取国有大行/央企大额基金出资公告失败: {exc}")
 
         if results:
             self._write_json_cache(cache_path, results)

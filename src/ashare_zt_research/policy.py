@@ -72,10 +72,13 @@ STATE_FUNDING_RULES: list[tuple[str, tuple[str, ...]]] = [
         ),
     ),
     (
-        "国资基金/大基金",
+        "国资基金/大行参设",
         (
             "国家集成电路",
             "大基金",
+            "中国互联网投资基金",
+            "互联网投资基金",
+            "网络安全基金",
             "国家创业投资引导基金",
             "国家引导基金",
             "引导基金",
@@ -90,6 +93,11 @@ STATE_FUNDING_RULES: list[tuple[str, tuple[str, ...]]] = [
             "战略性新兴产业基金",
             "未来产业基金",
             "国家队",
+            "认缴出资",
+            "认缴安排",
+            "拟出资",
+            "以自有资金出资",
+            "基金总规模",
             "注资",
             "增资",
         ),
@@ -137,12 +145,45 @@ STRONG_FUNDING_TRIGGERS: tuple[str, ...] = (
     "专项资金",
     "再贷款",
     "大基金",
+    "中国互联网投资基金",
+    "互联网投资基金",
+    "网络安全基金",
     "国家创业投资引导基金",
     "国家引导基金",
     "政府投资基金",
     "平准基金",
     "中央汇金",
+    "认缴出资",
+    "认缴安排",
+    "基金总规模",
+    "以自有资金出资",
     "注资",
+)
+
+STATE_GIANT_KEYWORDS: tuple[str, ...] = (
+    "工商银行",
+    "农业银行",
+    "中国银行",
+    "建设银行",
+    "交通银行",
+    "邮储银行",
+    "国有大行",
+    "中国人寿",
+    "中国平安",
+    "中国太保",
+    "新华保险",
+    "中国人保",
+    "中国移动",
+    "中国电信",
+    "中国联通",
+    "国家电网",
+    "中国电科",
+    "中国石油",
+    "中国石化",
+    "中央汇金",
+    "国新投资",
+    "中国诚通",
+    "社保基金",
 )
 
 # Context words around numbers that represent fines/company revenue rather than state funding
@@ -162,48 +203,101 @@ NON_FUNDING_AMOUNT_CTX: tuple[str, ...] = (
     "亏损",
 )
 
-_AMOUNT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(万亿元|万亿|亿元|亿|亿美元)")
+_AMOUNT_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(万亿元|万亿|亿元|亿|亿美元)")
 
 
-def detect_state_funding(title: str, content: str) -> dict[str, Any]:
+STATE_ENTITY_CONTEXT: tuple[str, ...] = (
+    "中央",
+    "国务院",
+    "国家",
+    "财政",
+    "政府",
+    "央行",
+    "人民银行",
+    "发改委",
+    "工信部",
+    "商务部",
+    "国资委",
+    "科技部",
+    "能源局",
+    "数据局",
+    "央企",
+    "国企",
+    "国资",
+    "大基金",
+    "引导基金",
+    "特别国债",
+    "专项债",
+    *STATE_GIANT_KEYWORDS,
+)
+
+
+def detect_state_funding(title: str, content: str, source: str = "") -> dict[str, Any]:
     """Detect whether a policy involves concrete state fiscal / capital investment and extract scale."""
-    text = f"{title} {content[:600]}"
+    text = f"{title} {content[:1200]}"
+    is_state_ctx = (
+        source in ("新闻联播", "中国政府网", "部委政策库", "国家队/大行公告")
+        or any(k in text for k in STATE_ENTITY_CONTEXT)
+    )
+    if not is_state_ctx:
+        return {
+            "has_state_funding": False,
+            "funding_level": "",
+            "funding_types": [],
+            "funding_amounts": [],
+            "funding_amount_max_yi": 0.0,
+        }
+
     matched_types: list[str] = []
     for label, kws in STATE_FUNDING_RULES:
         if any(k in text for k in kws):
             matched_types.append(label)
 
     # Extract monetary amounts that are NOT fines / company revenue noise
-    amounts: list[str] = []
+    amount_entries: list[tuple[float, str]] = []
+    seen_disp: set[str] = set()
     max_yi = 0.0
-    if matched_types or any(k in text for k in ("投资", "资金", "基金", "补贴", "预算", "国债", "财政", "贷款", "拨款")):
+    if matched_types or any(k in text for k in ("投资", "资金", "基金", "补贴", "预算", "国债", "财政", "贷款", "拨款", "出资", "认缴")):
         for m in _AMOUNT_RE.finditer(text):
             start = max(0, m.start() - 12)
             end = min(len(text), m.end() + 10)
             ctx = text[start:end]
             if any(bad in ctx for bad in NON_FUNDING_AMOUNT_CTX):
                 continue
-            val = float(m.group(1))
+            raw_num = m.group(1).replace(",", "")
+            val = float(raw_num)
             unit = m.group(2)
             if val <= 0:
                 continue
             if "万亿" in unit:
                 yi_val = val * 10000.0
-                disp = f"{m.group(1)}万亿元"
+                disp = f"{raw_num}万亿元"
             elif "美元" in unit:
                 yi_val = val * 7.2
-                disp = f"{m.group(1)}亿美元"
+                disp = f"{raw_num}亿美元"
             else:
                 yi_val = val
-                disp = f"{m.group(1)}亿元"
+                disp = f"{raw_num}亿元"
             if yi_val >= 1.0:
-                if disp not in amounts:
-                    amounts.append(disp)
+                if disp not in seen_disp:
+                    seen_disp.add(disp)
+                    amount_entries.append((yi_val, disp))
                 if yi_val > max_yi:
                     max_yi = yi_val
 
+    # Keep headline amount first + largest scales (e.g. "100亿元", "1000亿元", "301亿元")
+    amounts: list[str] = []
+    if amount_entries:
+        first_disp = amount_entries[0][1]
+        amounts.append(first_disp)
+        for _, disp in sorted(amount_entries[1:], key=lambda x: -x[0]):
+            if disp not in amounts:
+                amounts.append(disp)
+            if len(amounts) >= 3:
+                break
+
     has_strong_kw = any(k in text for k in STRONG_FUNDING_TRIGGERS)
-    has_funding = bool(matched_types) or (max_yi >= 10.0 and any(k in text for k in ("中央", "国家", "财政", "政府", "央行", "部", "委")))
+    has_funding = bool(matched_types) or max_yi >= 10.0
 
     if not has_funding:
         return {
@@ -364,6 +458,9 @@ POLICY_SECTOR_RULES: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
             "数字经济",
             "数据要素",
             "国家数据局",
+            "信息基础设施",
+            "中国互联网投资基金",
+            "互联网投资基金",
             "昇腾",
             "AI",
         ),
@@ -377,6 +474,11 @@ POLICY_SECTOR_RULES: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
             "商用密码",
             "密码技术",
             "网络安全",
+            "网络安全基金",
+            "中国互联网投资基金",
+            "互联网投资基金",
+            "网信",
+            "信息基础设施",
             "数据安全",
             "信息安全",
             "信创",
@@ -493,12 +595,30 @@ def _classify_policy_level(title: str, content: str, source: str) -> str | None:
             return "S级·高层定调"
         return "A级·部委政策"
 
+    # Official state-owned giant / big-bank major fund investment announcements
+    if source == "国家队/大行公告":
+        f_info = detect_state_funding(title, content)
+        if f_info["funding_amount_max_yi"] >= 500.0 or (
+            f_info["funding_amount_max_yi"] >= 50.0 and any(k in text for k in ("国家", "中国互联网投资基金", "大基金", "引导基金", "网络安全"))
+        ):
+            return "S级·高层定调"
+        return "A级·部委政策"
+
     # Flash news (CLS / Eastmoney / THS): only grade S/A when the TITLE itself is a direct policy release
+    # OR a state-owned bank / central SOE / national fund commits major capital (>=10B/1B scale)
     if source in ("财联社电报", "东财要闻", "同花顺快讯"):
         if any(k in title for k in S_LEVEL_KEYWORDS):
             return "S级·高层定调"
         if any(k in title for k in A_LEVEL_KEYWORDS):
             return "A级·部委政策"
+        if any(g in text for g in STATE_GIANT_KEYWORDS) and any(
+            fk in text for fk in ("基金", "出资", "认缴", "注资", "增资", "投资")
+        ):
+            f_info = detect_state_funding(title, content)
+            if f_info["has_state_funding"] and f_info["funding_amount_max_yi"] >= 500.0:
+                return "S级·高层定调"
+            if f_info["has_state_funding"] and f_info["funding_amount_max_yi"] >= 10.0:
+                return "A级·部委政策"
         for _, triggers, _ in POLICY_SECTOR_RULES:
             if any(t in title for t in triggers):
                 return "B级·产业催化"
@@ -541,7 +661,7 @@ def _classify_policy_level(title: str, content: str, source: str) -> str | None:
 
 
 def _map_sectors(title: str, content: str) -> list[str]:
-    text = f"{title} {content[:500]}"
+    text = f"{title} {content[:1100]}"
     matched: list[str] = []
     for sector, triggers, _ in POLICY_SECTOR_RULES:
         hits = sum(1 for t in triggers if t in text)
@@ -598,7 +718,7 @@ def build_policy_radar(
             return
 
         sectors = _map_sectors(clean_title, clean_content)
-        funding = detect_state_funding(clean_title, clean_content)
+        funding = detect_state_funding(clean_title, clean_content, source=source)
         # For flash news (noisy), require at least one concrete mapped sector OR explicit strong state funding
         if source in ("财联社电报", "东财要闻", "同花顺快讯") and not sectors and not funding["has_state_funding"]:
             return
@@ -656,7 +776,15 @@ def build_policy_radar(
         )
 
     # Sort: funding-backed strong items boosted within each level, then source priority, then latest pub_date
-    source_order = {"新闻联播": 0, "中国政府网": 1, "部委政策库": 2, "同花顺快讯": 3, "财联社电报": 4, "东财要闻": 5}
+    source_order = {
+        "新闻联播": 0,
+        "中国政府网": 1,
+        "部委政策库": 2,
+        "国家队/大行公告": 3,
+        "同花顺快讯": 4,
+        "财联社电报": 5,
+        "东财要闻": 6,
+    }
     funding_order = {"💰强资金落地": 0, "💵政策资金支持": 1, "": 2}
     raw_items.sort(key=lambda x: x.pub_date, reverse=True)
     raw_items.sort(
@@ -695,7 +823,19 @@ def build_policy_radar(
         f_items = [p for p in plist if p.has_state_funding]
         has_strong = any(p.funding_level == "💰强资金落地" for p in f_items)
         f_types = list(dict.fromkeys(ft for p in f_items for ft in p.funding_types))[:3]
-        f_amts = list(dict.fromkeys(am for p in f_items for am in p.funding_amounts))[:3]
+        def _amt_key(s: str) -> float:
+            m = _AMOUNT_RE.search(s)
+            if not m:
+                return 0.0
+            v = float(m.group(1).replace(",", ""))
+            u = m.group(2)
+            return v * 10000.0 if "万亿" in u else (v * 7.2 if "美元" in u else v)
+
+        f_amts = sorted(
+            dict.fromkeys(am for p in f_items for am in p.funding_amounts),
+            key=_amt_key,
+            reverse=True,
+        )[:3]
         # Prefer showing funding-backed policy titles first in sample_titles
         ordered_p = sorted(plist, key=lambda p: (funding_order.get(p.funding_level, 2), LEVEL_ORDER.get(p.level, 9)))
         signals.append(

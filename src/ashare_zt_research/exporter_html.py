@@ -504,7 +504,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <!-- TAB 1.5: National Policy Radar -->
   <section id="tab-policy-tab" class="hidden">
     <div class="panel" id="policyFundingPanel">
-      <div class="panel-title">💰 国家资金投入重点监测（真金白银财政 / 特别国债 / 专项债 / 再贷款 / 国资基金）<small id="policyFundingMeta">共捕获 {{ sentiment.policy_funding_count }} 条含国家资金投入政策（其中强资金落地 {{ sentiment.policy_strong_funding_count }} 条）</small></div>
+      <div class="panel-title">💰 国家资金投入重点监测（财政拨款 / 特别国债 / 专项债 / 再贷款 / 国有大行与央企参设产业基金）<small id="policyFundingMeta">共捕获 {{ sentiment.policy_funding_count }} 条含国家资金投入政策（其中强资金落地 {{ sentiment.policy_strong_funding_count }} 条）</small></div>
       <div class="theme-grid" id="policyFundingGrid"></div>
     </div>
     <div class="panel">
@@ -531,6 +531,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <option value="新闻联播">新闻联播</option>
           <option value="中国政府网">中国政府网</option>
           <option value="部委政策库">部委政策库</option>
+          <option value="国家队/大行公告">国家队/大行公告</option>
           <option value="财联社电报">财联社电报</option>
           <option value="东财要闻">东财要闻</option>
           <option value="同花顺快讯">同花顺快讯</option>
