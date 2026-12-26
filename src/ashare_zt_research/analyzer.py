@@ -434,6 +434,7 @@ def build_daily_report(
     finance_ann_map: dict[str, dict[str, Any]] | None = None,
     benchmark_series: dict[str, dict[str, float]] | None = None,
     ths_sector_raw: dict[str, Any] | None = None,
+    fuyao_raw: dict[str, Any] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -910,8 +911,8 @@ def build_daily_report(
         zt_stocks=zt_stocks,
     )
 
-    # 5.65 Tonghuashun (同花顺) zero-key cross-validation on themes & ZT stocks
-    ths_snapshot = apply_ths_cross_validation(zt_stocks, theme_clusters, ths_sector_raw)
+    # 5.65 Tonghuashun (同花顺) zero-key cross-validation + optional Fuyao official API
+    ths_snapshot = apply_ths_cross_validation(zt_stocks, theme_clusters, ths_sector_raw, fuyao_raw=fuyao_raw)
 
     # 5.7 Multi-factor potential-stock scoring
     score_potential_stocks(zt_stocks, theme_clusters, policy_signals)

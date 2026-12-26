@@ -355,8 +355,9 @@ def main(argv: list[str] | None = None) -> int:
             f"政府网/部委 {len(gov_rows)} 条｜财经电报 {len(flash_rows)} 条"
         )
 
-    # Tonghuashun (同花顺) zero-key sector fund flow & concept driver cross-validation
+    # Tonghuashun (同花顺) zero-key sector fund flow & optional Fuyao official API enrichment
     ths_sector_raw: dict = {}
+    fuyao_raw: dict = {}
     if not args.no_ths:
         print("    正在拉取同花顺免Key概念/行业资金流向与官方领涨股（交叉验证）...")
         ths_sector_raw = fetcher.fetch_ths_sector_snapshot(date_yyyymmdd)
@@ -366,6 +367,16 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"    同花顺交叉源补全完成：概念板块 {len(ths_sector_raw.get('concepts') or [])} 个｜"
                 f"行业板块 {len(ths_sector_raw.get('industries') or [])} 个｜驱动事件 {len(ths_sector_raw.get('drivers') or [])} 条"
+            )
+        fuyao_raw = fetcher.fetch_fuyao_enrichment(date_yyyymmdd)
+        if fuyao_raw.get("enabled"):
+            f_errs = fuyao_raw.get("errors") or []
+            print(
+                f"    同花顺扶摇 API ({fuyao_raw.get('status')}): "
+                f"涨停池 {len(fuyao_raw.get('limit_up_map') or {})} 只｜"
+                f"热股榜 {len(fuyao_raw.get('hot_map') or {})} 只｜"
+                f"官方异动监控 {len(fuyao_raw.get('monitor_map') or {})} 只"
+                + (f"｜异常: {'; '.join(f_errs[:2])}" if f_errs else "")
             )
 
     report = build_daily_report(
@@ -390,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
         finance_ann_map=finance_ann_map,
         benchmark_series=benchmark_series,
         ths_sector_raw=ths_sector_raw,
+        fuyao_raw=fuyao_raw,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -549,6 +561,18 @@ def main(argv: list[str] | None = None) -> int:
         if top_inflow:
             top_txt = "、".join(f"{x['name']}({x['net_yi']:+.1f}亿/{x['pct_chg']:+.1f}%)" for x in top_inflow[:4])
             print(f"  - 同花顺概念资金净流入 Top4: {top_txt}")
+        if ths_snap.get("fuyao_enabled"):
+            print(
+                f"  - 扶摇官方 API [{ths_snap.get('fuyao_status')}]: 精准涨停归因 {ths_snap.get('fuyao_reason_hits', 0)}/{s.zt_count}只｜"
+                f"同花顺热榜命中 {ths_snap.get('fuyao_hot_hits', 0)}只｜官方重点监控命中 {ths_snap.get('fuyao_monitor_hits', 0)}只"
+            )
+            hot_zts = sorted([st for st in report.zt_stocks if st.fuyao_hot_rank > 0], key=lambda x: x.fuyao_hot_rank)
+            if hot_zts:
+                h_txt = "、".join(
+                    f"{st.name}(热#{st.fuyao_hot_rank}" + (f"·{st.fuyao_zt_reason}" if st.fuyao_zt_reason else "") + ")"
+                    for st in hot_zts[:5]
+                )
+                print(f"  - 同花顺热榜涨停人气 Top5: {h_txt}")
 
     if report.policy_signals:
         print(f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条）:")

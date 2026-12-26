@@ -522,6 +522,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "换手率(%)",
         "多因子亮点",
         "风控提示",
+        "同花顺涨停原因",
+        "同花顺热榜排名",
+        "盘中峰值封单(亿)",
     ]
     ws_pot.append(pot_headers)
     _style_header_row(ws_pot, 1, len(pot_headers))
@@ -548,6 +551,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 st.turnover_rate,
                 " | ".join(st.potential_highlights),
                 " | ".join(st.potential_risks),
+                st.fuyao_zt_reason,
+                f"#{st.fuyao_hot_rank}" if st.fuyao_hot_rank > 0 else "",
+                round(st.fuyao_max_seal_money / 1e8, 2) if st.fuyao_max_seal_money > 0 else "",
             ]
         )
         r_i = i + 1
@@ -572,7 +578,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
 
     ws_pot.freeze_panes = "F2"
     ws_pot.auto_filter.ref = f"A1:{get_column_letter(len(pot_headers))}{len(ranked) + 1}"
-    _apply_table_widths(ws_pot, [6, 11, 14, 10, 12, 11, 15, 13, 12, 11, 14, 12, 15, 14, 11, 11, 10, 42, 26])
+    _apply_table_widths(ws_pot, [6, 11, 14, 10, 12, 11, 15, 13, 12, 11, 14, 12, 15, 14, 11, 11, 10, 42, 26, 22, 14, 14])
 
     # ------------------------------------------------------------------
     # Sheet 9: 股东筹码与解禁预警

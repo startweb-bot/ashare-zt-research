@@ -875,7 +875,10 @@ function renderThsCrossPanel() {
   }
   const meta = document.getElementById("thsCrossMeta");
   if (meta) {
-    meta.textContent = `同花顺 ${snap.concept_count || 0} 概念 / ${snap.industry_count || 0} 行业实时快照 ｜ 今日涨停股获同花顺官方「领涨股」印证 ${snap.led_zt_count || 0} 只`;
+    const fuyaoTxt = snap.fuyao_enabled
+      ? ` ｜ 扶摇官方API(${snap.fuyao_status}): 涨停归因 ${snap.fuyao_reason_hits || 0} 只 / 热榜命中 ${snap.fuyao_hot_hits || 0} 只 / 官方监控 ${snap.fuyao_monitor_hits || 0} 只`
+      : "";
+    meta.textContent = `同花顺 ${snap.concept_count || 0} 概念 / ${snap.industry_count || 0} 行业实时快照 ｜ 今日涨停股获同花顺官方「领涨股」印证 ${snap.led_zt_count || 0} 只${fuyaoTxt}`;
   }
   const byName = {};
   REPORT_DATA.zt_stocks.forEach(s => { byName[s.name.replace(/Ａ/g, "A").trim()] = s; });
@@ -1066,7 +1069,7 @@ function renderZtTable() {
   document.getElementById("ztTbody").innerHTML = rows.map(s => `
     <tr onclick="openStockModal('${s.code}')">
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${(s.ths_led_boards && s.ths_led_boards.length) ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="同花顺领涨:' + esc(s.ths_led_boards.join('、')) + '">同花顺领涨</span>' : ''}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${s.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">🔥热#' + s.fuyao_hot_rank + '</span>' : ''}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${(s.ths_led_boards && s.ths_led_boards.length) ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="同花顺领涨:' + esc(s.ths_led_boards.join('、')) + '">同花顺领涨</span>' : ''}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
@@ -1075,7 +1078,7 @@ function renderZtTable() {
       </td>
       <td>
         <div style="font-weight:600;">${esc(s.primary_theme)}</div>
-        <div style="font-size:11px;color:var(--text-muted);">${esc(s.industry)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.industry)}${s.fuyao_zt_reason ? ' · <span style="color:var(--blue);font-weight:600;">同花顺:' + esc(s.fuyao_zt_reason) + '</span>' : ''}</div>
       </td>
       <td class="center">${patternPill(s.seal_pattern)}</td>
       <td class="center spark-cell">${buildSparkline(s)}</td>
@@ -1579,6 +1582,7 @@ function openStockModal(code) {
     ${tierPill(s.potential_tier)}
     <span class="pill pill-up">潜力分 ${Number(s.potential_score||0).toFixed(0)}</span>
     ${s.ma_align_stage && s.ma_align_stage !== "未粘合" ? maAlignPill(s.ma_align_stage) : ''}
+    ${s.fuyao_hot_rank > 0 ? `<span class="pill pill-up">🔥同花顺热榜#${s.fuyao_hot_rank}</span>` : ''}
     ${(s.ths_led_boards && s.ths_led_boards.length) ? `<span class="pill pill-up">同花顺领涨:${esc(s.ths_led_boards[0])}</span>` : ''}
     ${s.anomaly_control_stage && s.anomaly_control_stage !== "安全区间" ? anomalyPill(s.anomaly_control_stage) : ''}
     ${s.on_lhb ? verdictPill(s.lhb_verdict) : ''}
@@ -1589,6 +1593,7 @@ function openStockModal(code) {
   const rkTxt = (s.potential_risks||[]).join(" · ");
   document.getElementById("mSummary").innerHTML =
     `<strong>涨停过程复盘：</strong>${esc(s.process_summary)}` +
+    (s.fuyao_zt_reason ? `<div style="margin-top:4px;font-size:12px;"><strong>同花顺官方涨停归因：</strong><span class="c-blue" style="font-weight:600;">${esc(s.fuyao_zt_reason)}</span>${s.fuyao_max_seal_money > 0 ? ' ｜ 盘中峰值封单 <strong>' + fmtYuan(s.fuyao_max_seal_money) + '</strong>' : ''}</div>` : "") +
     (hiTxt ? `<div style="margin-top:5px;font-size:12px;"><strong>多因子亮点：</strong>${esc(hiTxt)}${rkTxt ? ' ｜ <span class="c-amber"><strong>风控提示：</strong>' + esc(rkTxt) + '</span>' : ''}</div>` : "");
 
   const kpis = [

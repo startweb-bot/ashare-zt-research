@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -612,6 +613,162 @@ class AShareFetcher:
 
         res = {"concepts": concepts, "industries": industries, "drivers": drivers}
         if concepts or industries:
+            self._write_json_cache(cache_path, res)
+        return res
+
+    def fetch_fuyao_enrichment(self, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch official Tonghuashun Fuyao API enrichment (limit-up reason, hot list, abnormal monitor).
+
+        Requires FUYAO_API_KEY (or THS_API_KEY) in environment. Uses at most 3-4 lightweight GET
+        requests per day with polite pacing and disk caching to stay well inside free quotas.
+        """
+        api_key = (os.environ.get("FUYAO_API_KEY") or os.environ.get("THS_API_KEY") or "").strip()
+        if not api_key:
+            return {
+                "enabled": False,
+                "status": "no_key",
+                "limit_up_map": {},
+                "hot_map": {},
+                "monitor_map": {},
+                "errors": [],
+            }
+
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "fuyao_enrichment.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict) and cached.get("status") == "ok":
+            return cached
+
+        base = "https://fuyao.aicubes.cn"
+        headers = {
+            "X-api-key": api_key,
+            "Accept": "application/json",
+            "User-Agent": DEFAULT_HEADERS["User-Agent"],
+        }
+        errors: list[str] = []
+
+        def _fuyao_get(path: str, params: dict[str, Any]) -> dict[str, Any] | None:
+            for attempt in range(2):
+                try:
+                    time.sleep(0.35)
+                    r = self._session.get(f"{base}{path}", params=params, headers=headers, timeout=self.timeout)
+                    body = r.json() if r.content else {}
+                    code = body.get("code")
+                    if r.status_code == 200 and code == 0:
+                        return body.get("data") or {}
+                    msg = str(body.get("message") or r.reason or "")
+                    if code == 4001 and "rate_limited" in msg and attempt == 0:
+                        time.sleep(1.5)
+                        continue
+                    errors.append(f"{path}: HTTP {r.status_code} code={code} ({msg[:60]})")
+                    return None
+                except Exception as exc:
+                    if attempt == 0:
+                        time.sleep(0.8)
+                        continue
+                    errors.append(f"{path}: {type(exc).__name__}: {str(exc)[:60]}")
+                    return None
+            return None
+
+        # Compute Asia/Shanghai 00:00:00 Unix ms for date_yyyymmdd
+        dt_cst = datetime.strptime(date_yyyymmdd, "%Y%m%d").replace(tzinfo=CST)
+        date_ms = int(dt_cst.timestamp() * 1000)
+
+        # 1. Official Limit-Up Pool (with limit_up_reason & max_seal_money)
+        limit_up_map: dict[str, dict[str, Any]] = {}
+        page = 1
+        total_pages = 1
+        while page <= total_pages and page <= 3:
+            data = _fuyao_get(
+                "/api/a-share/special-data/limit-up-pool",
+                {
+                    "date_ms": date_ms,
+                    "page": page,
+                    "size": 200,
+                    "sort_field": "limit_up_time",
+                    "sort_dir": "asc",
+                },
+            )
+            if not data:
+                break
+            pag = data.get("pagination") or {}
+            total_pages = int(pag.get("pages") or 1)
+            for it in data.get("item") or []:
+                tk = str(it.get("ticker") or "").zfill(6)
+                if not tk or tk == "000000":
+                    ths_c = str(it.get("thscode") or "")
+                    tk = ths_c.split(".")[0].zfill(6) if "." in ths_c else ""
+                if not tk:
+                    continue
+                limit_up_map[tk] = {
+                    "reason": str(it.get("limit_up_reason") or "").strip(),
+                    "max_seal_money": float(it.get("max_seal_money") or 0.0),
+                    "seal_money": float(it.get("seal_money") or 0.0),
+                    "continue_day_text": str(it.get("continue_day_text") or "").strip(),
+                }
+            page += 1
+
+        # 2 & 3. Real-time Hot Stock List & Current Abnormal Monitor List (latest closed day only)
+        is_latest_closed = False
+        try:
+            is_latest_closed = (date_yyyymmdd == self.resolve_trade_date(None, require_closed=True))
+        except Exception:
+            is_latest_closed = True
+
+        hot_map: dict[str, dict[str, Any]] = {}
+        monitor_map: dict[str, dict[str, Any]] = {}
+
+        if is_latest_closed:
+            hot_data = _fuyao_get(
+                "/api/a-share/special-data/hot-stock-list",
+                {"period": "day", "limit": 100},
+            )
+            if hot_data:
+                for it in hot_data.get("item") or []:
+                    tk = str(it.get("ticker") or "").zfill(6)
+                    if not tk or tk == "000000":
+                        ths_c = str(it.get("thscode") or "")
+                        tk = ths_c.split(".")[0].zfill(6) if "." in ths_c else ""
+                    if not tk:
+                        continue
+                    rc = it.get("rank_change")
+                    hot_map[tk] = {
+                        "rank": int(it.get("rank") or 0),
+                        "heat": str(it.get("heat") or ""),
+                        "rank_change": int(rc) if rc is not None else None,
+                        "rank_trend": str(it.get("rank_trend") or ""),
+                    }
+
+            mon_data = _fuyao_get(
+                "/api/a-share/special-data/abnormal-monitor-list",
+                {"state": "current", "page": 1, "size": 30},
+            )
+            if mon_data:
+                for it in mon_data.get("item") or []:
+                    ths_c = str(it.get("thscode") or "")
+                    tk = ths_c.split(".")[0].zfill(6) if "." in ths_c else ""
+                    if not tk:
+                        continue
+                    s_ms = it.get("start_date_ms")
+                    e_ms = it.get("end_date_ms")
+                    s_str = datetime.fromtimestamp(s_ms / 1000, CST).strftime("%Y-%m-%d") if s_ms else ""
+                    e_str = datetime.fromtimestamp(e_ms / 1000, CST).strftime("%Y-%m-%d") if e_ms else ""
+                    monitor_map[tk] = {
+                        "label": str(it.get("monitor_label") or "重点监控").strip(),
+                        "start_date": s_str,
+                        "end_date": e_str,
+                        "period": f"{s_str} ~ {e_str}" if (s_str or e_str) else "",
+                    }
+
+        ok_any = bool(limit_up_map or hot_map or monitor_map or not errors)
+        res = {
+            "enabled": True,
+            "status": "ok" if ok_any else "error",
+            "limit_up_map": limit_up_map,
+            "hot_map": hot_map,
+            "monitor_map": monitor_map,
+            "errors": errors,
+        }
+        if ok_any:
             self._write_json_cache(cache_path, res)
         return res
 

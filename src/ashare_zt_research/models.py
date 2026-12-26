@@ -294,12 +294,18 @@ class StockZTDetail:
     ann_highlights: list[str] = field(default_factory=list)  # 近15日重要公告标题
     reduce_warning: bool = False  # 近期存在减持/立案/监管利空公告
 
-    # Tonghuashun (同花顺) zero-key cross-validation fields
+    # Tonghuashun (同花顺) zero-key cross-validation + optional Fuyao official API fields
     ths_led_boards: list[str] = field(default_factory=list)  # 同花顺官方认定领涨股所属板块
     ths_board_name: str = ""  # 同花顺对应概念/行业板块名
     ths_board_pct_chg: float | None = None  # 同花顺对应板块当日涨跌幅 (%)
     ths_board_net_yi: float | None = None  # 同花顺对应板块当日资金净额 (亿元)
     ths_cross_verdict: str = ""  # 同花顺领涨+净入 / 同花顺板块领涨股 / 双源资金共振 / 板块分歧流出
+    fuyao_zt_reason: str = ""  # 同花顺扶摇官方涨停原因归因
+    fuyao_max_seal_money: float = 0.0  # 同花顺扶摇盘中峰值封单额 (元)
+    fuyao_hot_rank: int = 0  # 同花顺24h热股人气榜排名 (1-100, 0=未上榜)
+    fuyao_hot_rank_change: int | None = None  # 人气排名变动
+    fuyao_monitor_label: str = ""  # 交易所官方异动监控标签 (严重异动 / 重点监控)
+    fuyao_monitor_period: str = ""  # 官方监控区间 (YYYY-MM-DD ~ YYYY-MM-DD)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

@@ -104,13 +104,64 @@ def apply_ths_cross_validation(
     zt_stocks: list[StockZTDetail],
     theme_clusters: list[ThemeCluster],
     ths_raw: dict[str, Any] | None,
+    fuyao_raw: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Cross-validate Eastmoney themes & ZT stocks against Tonghuashun boards in-place."""
-    api_key_set = bool(os.environ.get("THS_API_KEY", "").strip())
+    """Cross-validate Eastmoney themes & ZT stocks against Tonghuashun boards & optional Fuyao API."""
+    api_key_set = bool((os.environ.get("FUYAO_API_KEY") or os.environ.get("THS_API_KEY") or "").strip())
+    fuyao = fuyao_raw or {}
+    f_enabled = bool(fuyao.get("enabled"))
+    f_status = str(fuyao.get("status") or ("no_key" if not api_key_set else "disabled"))
+    f_zt_map = fuyao.get("limit_up_map") or {}
+    f_hot_map = fuyao.get("hot_map") or {}
+    f_mon_map = fuyao.get("monitor_map") or {}
+    f_errors = fuyao.get("errors") or []
+
+    # 0. Apply official Fuyao enrichment (works even if zero-key snapshot was skipped on historical date)
+    f_reason_hits = 0
+    f_hot_hits = 0
+    f_mon_hits = 0
+    if f_enabled:
+        for s in zt_stocks:
+            fz = f_zt_map.get(s.code)
+            if fz:
+                reason = str(fz.get("reason") or "").strip()
+                if reason:
+                    s.fuyao_zt_reason = reason
+                    f_reason_hits += 1
+                s.fuyao_max_seal_money = float(fz.get("max_seal_money") or 0.0)
+            fh = f_hot_map.get(s.code)
+            if fh and int(fh.get("rank") or 0) > 0:
+                s.fuyao_hot_rank = int(fh["rank"])
+                s.fuyao_hot_rank_change = fh.get("rank_change")
+                f_hot_hits += 1
+            fm = f_mon_map.get(s.code)
+            if fm:
+                s.fuyao_monitor_label = str(fm.get("label") or "重点监控")
+                s.fuyao_monitor_period = str(fm.get("period") or "")
+                f_mon_hits += 1
+                # Upgrade控异动 stage with official exchange monitoring confirmation
+                s.anomaly_control_stage = "已触严重异动"
+                s.anomaly_warning = True
+                prefix = f"【同花顺官方监控名单：{s.fuyao_monitor_label}" + (
+                    f" ({s.fuyao_monitor_period})" if s.fuyao_monitor_period else ""
+                ) + "】"
+                if prefix not in s.anomaly_control_note:
+                    s.anomaly_control_note = prefix + s.anomaly_control_note
+
     raw = ths_raw or {}
     concepts = raw.get("concepts") or []
     industries = raw.get("industries") or []
     drivers_raw = raw.get("drivers") or []
+
+    fuyao_meta = {
+        "fuyao_enabled": f_enabled,
+        "fuyao_status": f_status,
+        "fuyao_reason_hits": f_reason_hits,
+        "fuyao_hot_hits": f_hot_hits,
+        "fuyao_monitor_hits": f_mon_hits,
+        "fuyao_monitor_total": len(f_mon_map),
+        "fuyao_errors": f_errors[:5],
+    }
 
     if not concepts and not industries:
         return {
@@ -122,6 +173,7 @@ def apply_ths_cross_validation(
             "top_inflow_concepts": [],
             "top_gain_concepts": [],
             "top_inflow_industries": [],
+            **fuyao_meta,
         }
 
     # Build concept driver lookup
@@ -246,4 +298,5 @@ def apply_ths_cross_validation(
         "top_inflow_concepts": top_inflow_concepts,
         "top_gain_concepts": top_gain_concepts,
         "top_inflow_industries": top_inflow_industries,
+        **fuyao_meta,
     }

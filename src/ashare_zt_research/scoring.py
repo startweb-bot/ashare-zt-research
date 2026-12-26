@@ -133,6 +133,13 @@ def score_potential_stocks(
         elif s.ths_cross_verdict == "板块分歧流出" and s.ths_board_net_yi is not None:
             risks.append(f"同花顺[{s.ths_board_name}]净流出{abs(s.ths_board_net_yi):.1f}亿")
 
+        if 1 <= s.fuyao_hot_rank <= 20:
+            score += 3.0
+            highlights.append(f"同花顺热榜#{s.fuyao_hot_rank}")
+        elif 21 <= s.fuyao_hot_rank <= 50:
+            score += 1.5
+            highlights.append(f"同花顺热榜#{s.fuyao_hot_rank}")
+
         if 2 <= s.consecutive_boards <= 3:
             score += 4.0
             highlights.append(f"{s.zt_stats_label}卡位")
