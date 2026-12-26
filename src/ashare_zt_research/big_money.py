@@ -226,6 +226,42 @@ def _fetch_etf_daily_flows(date_yyyymmdd: str) -> dict[str, Any]:
     return res
 
 
+# Official CSI300 Top-30 constituent weight fallback (used when csindex blocks overseas cloud IPs)
+CSI300_TOP30_FALLBACK_DATE = "2026-11-30"
+CSI300_TOP30_FALLBACK: list[tuple[int, str, str, float]] = [
+    (1, "600519", "贵州茅台", 3.912),
+    (2, "601318", "中国平安", 2.540),
+    (3, "300308", "中际旭创", 2.535),
+    (4, "300750", "宁德时代", 2.471),
+    (5, "600036", "招商银行", 2.220),
+    (6, "000333", "美的集团", 1.923),
+    (7, "601899", "紫金矿业", 1.753),
+    (8, "603259", "药明康德", 1.621),
+    (9, "600900", "长江电力", 1.621),
+    (10, "688256", "寒武纪", 1.536),
+    (11, "300502", "新易盛", 1.431),
+    (12, "601166", "兴业银行", 1.416),
+    (13, "601398", "工商银行", 1.244),
+    (14, "688981", "中芯国际", 1.181),
+    (15, "002475", "立讯精密", 1.111),
+    (16, "600030", "中信证券", 1.095),
+    (17, "002371", "北方华创", 1.073),
+    (18, "300059", "东方财富", 1.025),
+    (19, "601328", "交通银行", 0.999),
+    (20, "601288", "农业银行", 0.944),
+    (21, "600276", "恒瑞医药", 0.934),
+    (22, "688012", "中微公司", 0.916),
+    (23, "002594", "比亚迪", 0.882),
+    (24, "600887", "伊利股份", 0.876),
+    (25, "600919", "江苏银行", 0.850),
+    (26, "601211", "国泰海通", 0.796),
+    (27, "688041", "海光信息", 0.793),
+    (28, "601138", "工业富联", 0.776),
+    (29, "000651", "格力电器", 0.766),
+    (30, "688008", "澜起科技", 0.754),
+]
+
+
 def _fetch_heavyweight_moves(fetcher: AShareFetcher, date_yyyymmdd: str) -> dict[str, Any]:
     """Fetch CSI300 Top 30 heavyweight stocks' daily price/volume/fund-flow moves & index impact."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -241,19 +277,28 @@ def _fetch_heavyweight_moves(fetcher: AShareFetcher, date_yyyymmdd: str) -> dict
         "items": [],
     }
     try:
-        df_w = ak.index_stock_cons_weight_csindex(symbol="000300")
-        if df_w is None or df_w.empty:
-            return res
-        df_w["权重"] = pd.to_numeric(df_w["权重"], errors="coerce").fillna(0.0)
-        df_top = df_w.sort_values("权重", ascending=False).head(30)
-        weight_date = str(df_top["日期"].iloc[0])[:10] if "日期" in df_top.columns else ""
-
         top_meta: list[dict[str, Any]] = []
-        for idx, (_, r) in enumerate(df_top.iterrows(), start=1):
-            c = str(r.get("成分券代码", "")).zfill(6)
-            nm = str(r.get("成分券名称", "")).strip()
-            wt = round(float(r.get("权重") or 0.0), 3)
-            top_meta.append({"rank": idx, "code": c, "name": nm, "weight_pct": wt})
+        weight_date = ""
+        try:
+            df_w = ak.index_stock_cons_weight_csindex(symbol="000300")
+            if df_w is not None and not df_w.empty:
+                df_w["权重"] = pd.to_numeric(df_w["权重"], errors="coerce").fillna(0.0)
+                df_top = df_w.sort_values("权重", ascending=False).head(30)
+                weight_date = str(df_top["日期"].iloc[0])[:10] if "日期" in df_top.columns else ""
+                for idx, (_, r) in enumerate(df_top.iterrows(), start=1):
+                    c = str(r.get("成分券代码", "")).zfill(6)
+                    nm = str(r.get("成分券名称", "")).strip()
+                    wt = round(float(r.get("权重") or 0.0), 3)
+                    top_meta.append({"rank": idx, "code": c, "name": nm, "weight_pct": wt})
+        except Exception:
+            top_meta = []
+
+        if not top_meta:
+            weight_date = CSI300_TOP30_FALLBACK_DATE
+            top_meta = [
+                {"rank": rk, "code": c, "name": nm, "weight_pct": wt}
+                for rk, c, nm, wt in CSI300_TOP30_FALLBACK
+            ]
 
         codes = [x["code"] for x in top_meta]
         # Determine if date_yyyymmdd is latest closed day (safe to use qt.gtimg.cn) or historical backfill
