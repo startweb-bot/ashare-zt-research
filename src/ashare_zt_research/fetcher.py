@@ -1262,27 +1262,71 @@ class AShareFetcher:
     # 2.5 Full-Market A-Share 四线合一 / 三线合一 Scanner (Tencent qfq + qt)
     # ------------------------------------------------------------------
     def fetch_all_a_stock_list(self, date_yyyymmdd: str) -> list[dict[str, str]]:
-        """Fetch all non-ST A-share stock codes & names (cached per month/day)."""
+        """Fetch all non-ST A-share stock codes & names (3-tier cloud-safe fallback).
+
+        Priority:
+          1. Local monthly disk cache
+          2. Official Fuyao API `/api/meta/tickers/list?asset_type=a-share&limit=10000` (1 call, works on GitHub Actions)
+          3. AkShare `stock_info_a_code_name()` (works locally in CN)
+          4. Bundled `a_share_codes_fallback.json` snapshot (always-available safety net)
+        """
         month_cache = self.cache_dir / f"all_a_stocks_{date_yyyymmdd[:6]}.json"
         cached = self._read_json_cache(month_cache)
         if cached is not None and isinstance(cached, list) and len(cached) > 3000:
             return cached
 
         stocks: list[dict[str, str]] = []
-        try:
-            df = ak.stock_info_a_code_name()
-            if df is not None and not df.empty:
-                for _, row in df.iterrows():
-                    code = str(row.get("code", "")).zfill(6)
-                    name = str(row.get("name", "")).strip()
-                    if not code or not name:
-                        continue
-                    up_nm = name.upper()
-                    if "ST" in up_nm or "退" in name:
-                        continue
-                    stocks.append({"code": code, "name": name})
-        except Exception as exc:
-            print(f"[warn] 拉取全市场 A 股列表失败: {exc}")
+
+        # Tier 1: Official Fuyao meta tickers list (1 single GET, works globally on GitHub Actions)
+        api_key = (os.environ.get("FUYAO_API_KEY") or os.environ.get("THS_API_KEY") or "").strip()
+        if api_key:
+            try:
+                r = self._session.get(
+                    "https://fuyao.aicubes.cn/api/meta/tickers/list",
+                    params={"asset_type": "a-share", "limit": 10000, "offset": 0},
+                    headers={"X-api-key": api_key, "Accept": "application/json"},
+                    timeout=self.timeout,
+                )
+                body = r.json() if r.content else {}
+                if r.status_code == 200 and body.get("code") == 0:
+                    for it in (body.get("data") or {}).get("item") or []:
+                        code = str(it.get("ticker") or "").zfill(6)
+                        name = str(it.get("name") or "").strip()
+                        if not code or code == "000000" or not name:
+                            continue
+                        if "ST" in name.upper() or "退" in name:
+                            continue
+                        stocks.append({"code": code, "name": name})
+            except Exception as exc:
+                print(f"[warn] 扶摇拉取全市场 A 股列表失败，切换备用源: {exc}")
+
+        # Tier 2: AkShare exchange list (works locally)
+        if len(stocks) < 3000:
+            try:
+                df = ak.stock_info_a_code_name()
+                if df is not None and not df.empty:
+                    stocks = []
+                    for _, row in df.iterrows():
+                        code = str(row.get("code", "")).zfill(6)
+                        name = str(row.get("name", "")).strip()
+                        if not code or not name:
+                            continue
+                        if "ST" in name.upper() or "退" in name:
+                            continue
+                        stocks.append({"code": code, "name": name})
+            except Exception as exc:
+                print(f"[warn] AkShare 拉取全市场 A 股列表失败，使用内置码表兜底: {exc}")
+
+        # Tier 3: Bundled fallback code list (Stage 1 qt.gtimg.cn refreshes live names/prices/ST status)
+        if len(stocks) < 3000:
+            fallback_path = Path(__file__).with_name("a_share_codes_fallback.json")
+            if fallback_path.exists():
+                try:
+                    fb = json.loads(fallback_path.read_text(encoding="utf-8"))
+                    if isinstance(fb, list) and len(fb) > 3000:
+                        stocks = fb
+                except Exception:
+                    pass
 
         if len(stocks) > 3000:
             self._write_json_cache(month_cache, stocks)
