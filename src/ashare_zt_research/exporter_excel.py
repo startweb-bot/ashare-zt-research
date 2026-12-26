@@ -794,6 +794,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "代码",
         "名称",
         "板块",
+        "交易权限标记",
         "所属行业",
         "细分行业",
         "核心概念板块",
@@ -821,6 +822,11 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_ma.append(ma_headers)
     _style_header_row(ws_ma, 1, len(ma_headers))
     for i, m in enumerate(report.market_ma_align_stocks, start=1):
+        perm_txt = (
+            "⚠️科创板(需权限)"
+            if m.board_type == "科创板"
+            else ("⚠️创业板(需权限)" if m.board_type == "创业板" else ("北交所(需权限)" if m.board_type == "北交所" else "主板可买卖"))
+        )
         ws_ma.append(
             [
                 i,
@@ -829,6 +835,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 m.code,
                 m.name,
                 m.board_type,
+                perm_txt,
                 m.industry,
                 m.sub_industry,
                 "、".join(m.concepts[:4]),
@@ -861,9 +868,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (9, 29) else "center",
+                horizontal="left" if c_i in (10, 30) else "center",
                 vertical="center",
-                wrap_text=(c_i in (9, 29)),
+                wrap_text=(c_i in (10, 30)),
             )
         if m.ma_align_stage == "四线合一·刚突破":
             ws_ma.cell(row=r_i, column=3).font = RED_FONT
@@ -871,22 +878,25 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         elif m.ma_align_stage == "四线合一·紧密粘合":
             ws_ma.cell(row=r_i, column=3).font = AMBER_FONT
             ws_ma.cell(row=r_i, column=3).fill = AMBER_BG
+        if m.board_type in ("创业板", "科创板"):
+            ws_ma.cell(row=r_i, column=7).font = AMBER_FONT
+            ws_ma.cell(row=r_i, column=7).fill = AMBER_BG
         if m.is_zt_today:
-            ws_ma.cell(row=r_i, column=10).font = RED_FONT
-            ws_ma.cell(row=r_i, column=10).fill = RED_BG
-        ws_ma.cell(row=r_i, column=13).font = RED_FONT if m.pct_chg >= 0 else GREEN_FONT
+            ws_ma.cell(row=r_i, column=11).font = RED_FONT
+            ws_ma.cell(row=r_i, column=11).fill = RED_BG
+        ws_ma.cell(row=r_i, column=14).font = RED_FONT if m.pct_chg >= 0 else GREEN_FONT
         if m.volume_surge_tag in ("巨量起爆", "倍量放量"):
-            ws_ma.cell(row=r_i, column=19).font = RED_FONT
-            ws_ma.cell(row=r_i, column=19).fill = RED_BG
+            ws_ma.cell(row=r_i, column=20).font = RED_FONT
+            ws_ma.cell(row=r_i, column=20).fill = RED_BG
         elif m.volume_surge_tag == "温和放量":
-            ws_ma.cell(row=r_i, column=19).font = AMBER_FONT
-            ws_ma.cell(row=r_i, column=19).fill = AMBER_BG
+            ws_ma.cell(row=r_i, column=20).font = AMBER_FONT
+            ws_ma.cell(row=r_i, column=20).fill = AMBER_BG
 
     ws_ma.freeze_panes = "F2"
     ws_ma.auto_filter.ref = f"A1:{get_column_letter(len(ma_headers))}{len(report.market_ma_align_stocks) + 1}"
     _apply_table_widths(
         ws_ma,
-        [6, 11, 16, 10, 12, 10, 13, 14, 28, 9, 11, 10, 11, 9, 11, 11, 12, 13, 12, 10, 11, 11, 10, 12, 9, 9, 9, 9, 48],
+        [6, 11, 16, 10, 12, 10, 16, 13, 14, 28, 9, 11, 10, 11, 9, 11, 11, 12, 13, 12, 10, 11, 11, 10, 12, 9, 9, 9, 9, 48],
     )
 
     wb.save(out)

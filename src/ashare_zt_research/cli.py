@@ -570,18 +570,20 @@ def main(argv: list[str] | None = None) -> int:
             non_zt_4t = [x for x in report.market_ma_align_stocks if x.ma_align_stage == "四线合一·紧密粘合" and not x.is_zt_today]
             for x in non_zt_4b[:6]:
                 hot_s = f" 🔥热#{x.fuyao_hot_rank}" if x.fuyao_hot_rank > 0 else ""
+                bd_s = f" [⚠️{x.board_type}]" if x.board_type in ("创业板", "科创板") else (f" [{x.board_type}]" if x.board_type == "北交所" else "")
                 vol_s = f" [{x.volume_surge_tag}]" if x.volume_surge_tag else ""
                 sec_s = f" [{x.industry}{('·' + x.sub_industry) if x.sub_industry else ''}" + (f" / {'·'.join(x.concepts[:2])}" if x.concepts else "") + "]" if x.industry else ""
                 print(
-                    f"  - [四线突破·非涨停]{vol_s} {x.name}({x.code}){hot_s}{sec_s} {x.pct_chg:+.2f}% "
+                    f"  - [四线突破·非涨停]{bd_s}{vol_s} {x.name}({x.code}){hot_s}{sec_s} {x.pct_chg:+.2f}% "
                     f"| 离散{x.ma4_spread_pct:.1f}% / 前最紧{x.pre_min_spread_pct:.1f}% / 粘合{x.tight_days_10d}天 / 量比{x.vol_ratio_5d:.1f}x(昨{x.vol_ratio_1d:.1f}x) / 额{format_yuan(x.turnover_amount)}"
                 )
             for x in non_zt_4t[:4]:
                 hot_s = f" 🔥热#{x.fuyao_hot_rank}" if x.fuyao_hot_rank > 0 else ""
+                bd_s = f" [⚠️{x.board_type}]" if x.board_type in ("创业板", "科创板") else (f" [{x.board_type}]" if x.board_type == "北交所" else "")
                 vol_s = f" [{x.volume_surge_tag}]" if x.volume_surge_tag else ""
                 sec_s = f" [{x.industry}{('·' + x.sub_industry) if x.sub_industry else ''}" + (f" / {'·'.join(x.concepts[:2])}" if x.concepts else "") + "]" if x.industry else ""
                 print(
-                    f"  - [四线粘合·潜伏]{vol_s} {x.name}({x.code}){hot_s}{sec_s} {x.pct_chg:+.2f}% "
+                    f"  - [四线粘合·潜伏]{bd_s}{vol_s} {x.name}({x.code}){hot_s}{sec_s} {x.pct_chg:+.2f}% "
                     f"| 离散{x.ma4_spread_pct:.1f}% / 粘合{x.tight_days_10d}天 / 量比{x.vol_ratio_5d:.1f}x(昨{x.vol_ratio_1d:.1f}x) / 额{format_yuan(x.turnover_amount)}"
                 )
         red_alerts = [st for st in report.zt_stocks if st.reduce_warning]

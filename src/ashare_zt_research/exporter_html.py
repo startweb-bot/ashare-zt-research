@@ -449,6 +449,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <select id="maScanIndustryFilter">
           <option value="">全部所属行业</option>
         </select>
+        <select id="maScanBoardFilter">
+          <option value="">全部板块（含双创）</option>
+          <option value="main_only">✅ 仅沪深主板（可买卖）</option>
+          <option value="no_20cm">排除创业板/科创板</option>
+          <option value="restricted_20cm">⚠️ 仅创业板/科创板（无权限）</option>
+          <option value="创业板">仅创业板 (300/301)</option>
+          <option value="科创板">仅科创板 (688/689)</option>
+          <option value="北交所">仅北交所</option>
+        </select>
         <select id="maScanTypeFilter">
           <option value="">全部状态（涨停 + 非涨停）</option>
           <option value="vol_surge">🔥 仅放量异动（温和放量及以上）</option>
@@ -1239,6 +1248,13 @@ function renderAnomalyRadar() {
   }).join("");
 }
 
+function boardPermMicroBadge(bt) {
+  if (bt === "科创板") return ` <span class="pill pill-purple" style="font-size:10px;padding:1px 5px;" title="科创板(688/689)需开通科创板交易权限">⚠️科创</span>`;
+  if (bt === "创业板") return ` <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;" title="创业板(300/301)需开通创业板交易权限">⚠️创业</span>`;
+  if (bt === "北交所") return ` <span class="pill pill-gray" style="font-size:10px;padding:1px 5px;" title="北交所标的需开通北交所交易权限">北交</span>`;
+  return "";
+}
+
 function renderMaAlignRadar() {
   const grid = document.getElementById("maAlignRadarGrid");
   if (!grid) return;
@@ -1267,6 +1283,7 @@ function renderMaAlignRadar() {
       const pillCls = stage === "四线合一·刚突破" ? "pill-up" : (stage === "四线合一·紧密粘合" ? "pill-purple" : (stage === "三线合一·刚突破" ? "pill-blue" : "pill-amber"));
       return `<div class="stock-chip" onclick="openStockModal('${s.code}')" title="${esc(s.ma_align_note||'')}">
         <span class="nm">${esc(s.name)}</span>
+        ${boardPermMicroBadge(s.board_type)}
         <span class="pill ${pillCls}" style="font-size:10.5px;">最紧${Number(preSp).toFixed(1)}% · 量${Number(s.vol_ratio_5d||1).toFixed(1)}x</span>
         <span class="meta">${esc(s.zt_stats_label)} · 当前离散${Number(sp).toFixed(1)}%</span>
       </div>`;
@@ -1391,6 +1408,7 @@ function renderMarketMaScanSummary() {
       const clickAttr = x.is_zt_today ? `onclick="openStockModal('${x.code}')"` : `onclick="document.getElementById('maScanSearch').value='${esc(x.code)}';renderMarketMaScanTable();"`;
       return `<div class="stock-chip" ${clickAttr} title="${esc(x.ma_align_note||'')}">
         <span class="nm">${esc(x.name)}</span>
+        ${boardPermMicroBadge(x.board_type)}
         ${volSurgeMicroBadge(x.volume_surge_tag)}
         ${x.industry ? '<span class="pill pill-gray" style="font-size:10px;padding:1px 4px;">' + esc(x.industry) + '</span>' : ''}
         ${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}
@@ -1426,6 +1444,7 @@ function renderMarketMaScanTable() {
   const q = (document.getElementById("maScanSearch").value || "").trim().toLowerCase();
   const sf = document.getElementById("maScanStageFilter").value;
   const indf = (document.getElementById("maScanIndustryFilter") || {}).value || "";
+  const bdf = (document.getElementById("maScanBoardFilter") || {}).value || "";
   const tf = document.getElementById("maScanTypeFilter").value;
   const sk = document.getElementById("maScanSortSelect").value;
   const all = REPORT_DATA.market_ma_align_stocks || [];
@@ -1434,6 +1453,10 @@ function renderMarketMaScanTable() {
     if (sf === "all_3" && !(x.ma_align_stage || "").startsWith("三线")) return false;
     if (sf && sf !== "all_4" && sf !== "all_3" && x.ma_align_stage !== sf) return false;
     if (indf && x.industry !== indf) return false;
+    if (bdf === "main_only" && x.board_type !== "主板") return false;
+    if (bdf === "no_20cm" && (x.board_type === "创业板" || x.board_type === "科创板")) return false;
+    if (bdf === "restricted_20cm" && x.board_type !== "创业板" && x.board_type !== "科创板") return false;
+    if (bdf && !["main_only", "no_20cm", "restricted_20cm"].includes(bdf) && x.board_type !== bdf) return false;
     if (tf === "vol_surge" && !x.volume_surge_tag) return false;
     if (tf === "vol_heavy" && !["巨量起爆", "倍量放量"].includes(x.volume_surge_tag)) return false;
     if (tf === "non_zt_vol" && (x.is_zt_today || !x.volume_surge_tag)) return false;
@@ -1468,8 +1491,8 @@ function renderMarketMaScanTable() {
       <td class="center"><strong style="font-size:14.5px;" class="${x.quality_score >= 75 ? 'c-up' : 'c-blue'}">${Number(x.quality_score||0).toFixed(0)}</strong></td>
       <td class="center">${maAlignPill(x.ma_align_stage)}</td>
       <td class="center">
-        <div style="font-weight:700;">${esc(x.name)}${volSurgeMicroBadge(x.volume_surge_tag)}${x.is_zt_today ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}${x.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}${x.pierce_lines ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">穿线</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--text-muted);">${esc(x.code)} · ${esc(x.board_type)}</div>
+        <div style="font-weight:700;">${esc(x.name)}${boardPermMicroBadge(x.board_type)}${volSurgeMicroBadge(x.volume_surge_tag)}${x.is_zt_today ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}${x.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}${x.pierce_lines ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">穿线</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(x.code)} · ${esc(x.board_type)}${(x.board_type === '创业板' || x.board_type === '科创板') ? '(需权限)' : ''}</div>
       </td>
       <td style="min-width:165px;max-width:220px;">
         <div style="font-weight:600;font-size:12px;">${esc(indLabel)}</div>
@@ -1512,7 +1535,7 @@ if (maIndSel) {
     opt.value = x.industry; opt.textContent = x.industry; maIndSel.appendChild(opt);
   });
 }
-["maScanSearch", "maScanStageFilter", "maScanIndustryFilter", "maScanTypeFilter", "maScanSortSelect"].forEach(id => {
+["maScanSearch", "maScanStageFilter", "maScanIndustryFilter", "maScanBoardFilter", "maScanTypeFilter", "maScanSortSelect"].forEach(id => {
   const el = document.getElementById(id);
   if (el) {
     el.addEventListener("input", renderMarketMaScanTable);
