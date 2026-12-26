@@ -437,6 +437,10 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             else ""
         )
         lhb_con_txt = "、".join(dict.fromkeys(([item.primary_theme] if item.primary_theme else []) + list(item.concepts[:3])))
+        hot_style_txt = "、".join(
+            f"{hp['side']}·{hp['tag']}[{hp['style_short']}]"
+            for hp in (item.hot_money_profiles or [])[:4]
+        ) or "、".join(item.seat_tags)
         ws_lhb.append(
             [
                 i,
@@ -451,7 +455,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 round(item.north_net_amount / 1e4, 1) if item.buy_seats or item.sell_seats else "",
                 item.lasa_buy_ratio_pct if item.buy_seats else "",
                 item.chip_verdict,
-                "、".join(item.seat_tags),
+                hot_style_txt,
                 top_buy,
                 top_sell,
                 item.lhb_summary,

@@ -502,6 +502,7 @@ def main(argv: list[str] | None = None) -> int:
             "ths_snapshot": report.ths_snapshot,
             "big_money_radar": report.big_money_radar,
             "counter_trend_resisters": report.counter_trend_resisters,
+            "lhb_hot_money_radar": report.lhb_hot_money_radar,
             "market_ma_scan_meta": report.market_ma_scan_meta,
             "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
         }

@@ -10,7 +10,13 @@ import pandas as pd
 
 from .anomaly import evaluate_anomaly_control
 from .fetcher import code_to_board_type, code_to_market, format_hhmmss, now_cst
-from .lhb import analyze_lhb_chip_structure, parse_lhb_seats
+from .lhb import (
+    analyze_lhb_chip_structure,
+    build_today_hot_money_radar,
+    extract_stock_hot_money_profiles,
+    get_hot_money_catalog,
+    parse_lhb_seats,
+)
 from .models import (
     DailyResearchReport,
     DieTingStock,
@@ -911,6 +917,7 @@ def build_daily_report(
                 seat_tags=tags,
                 chip_verdict=verdict,
                 lhb_summary=lhb_sum,
+                hot_money_profiles=extract_stock_hot_money_profiles(buy_seats, sell_seats),
                 buy_seats=buy_seats,
                 sell_seats=sell_seats,
             )
@@ -1145,6 +1152,8 @@ def build_daily_report(
         ths_snapshot=ths_snapshot,
         big_money_radar=big_money_radar_raw or {},
         counter_trend_resisters=counter_trend_raw or {},
+        lhb_hot_money_radar=build_today_hot_money_radar(lhb_stocks),
+        lhb_hot_money_catalog=get_hot_money_catalog(),
         market_ma_align_stocks=market_ma_stocks,
         market_ma_scan_meta=market_ma_scan_meta,
     )

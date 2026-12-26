@@ -36,6 +36,9 @@ class LHBSeat:
     net_amount: float
     buy_ratio_pct: float
     sell_ratio_pct: float
+    style_type: str = ""  # 顶级格局游资 / 龙头接力游资 / 一日游警惕 / 量化通道 / 散户接盘警惕 / 机构资金
+    style_short: str = ""  # 简短风格标签，如 趋势大票·格局锁仓
+    style_desc: str = ""  # 操盘风格说明
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -69,6 +72,7 @@ class LHBStock:
     seat_tags: list[str] = field(default_factory=list)
     chip_verdict: str = ""
     lhb_summary: str = ""
+    hot_money_profiles: list[dict[str, Any]] = field(default_factory=list)
     buy_seats: list[LHBSeat] = field(default_factory=list)
     sell_seats: list[LHBSeat] = field(default_factory=list)
 
@@ -530,5 +534,7 @@ class DailyResearchReport:
     ths_snapshot: dict[str, Any] = field(default_factory=dict)
     big_money_radar: dict[str, Any] = field(default_factory=dict)
     counter_trend_resisters: dict[str, Any] = field(default_factory=dict)
+    lhb_hot_money_radar: list[dict[str, Any]] = field(default_factory=list)
+    lhb_hot_money_catalog: list[dict[str, str]] = field(default_factory=list)
     market_ma_align_stocks: list[MarketMAAlignStock] = field(default_factory=list)
     market_ma_scan_meta: dict[str, Any] = field(default_factory=dict)

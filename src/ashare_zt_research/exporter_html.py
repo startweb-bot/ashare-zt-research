@@ -875,15 +875,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <!-- TAB 2.5: LHB Table -->
   <section id="tab-lhb-table" class="hidden">
+    <div class="panel" id="hotMoneyRadarPanel">
+      <div class="panel-title">
+        <span>🐉 今日现身知名游资动向与操盘风格速览 <small id="hotMoneyMeta">自动识别一线顶级格局游资、连板龙头游资、一日游席位与高频量化通道</small></span>
+        <button type="button" class="mkt-idx-btn" id="hotMoneyCatalogToggleBtn">📖 展开 A 股知名游资风格全图谱</button>
+      </div>
+      <div class="theme-grid" id="hotMoneyRadarGrid"></div>
+      <div id="hotMoneyCatalogWrap" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border);">
+        <div style="font-size:13.5px;font-weight:700;margin-bottom:8px;">📖 A 股知名游资与量化席位风格速查手册（按五大操盘流派归类）</div>
+        <div class="theme-grid" id="hotMoneyCatalogGrid"></div>
+      </div>
+    </div>
     <div class="panel">
-      <div class="panel-title">当日龙虎榜资金拆解（点击行查看买卖前五席位）<small>共 {{ sentiment.lhb_count }} 只上榜，其中今日涨停 {{ sentiment.zt_on_lhb_count }} 只</small></div>
+      <div class="panel-title">当日龙虎榜资金拆解（点击行查看买卖前五席位与游资风格）<small>共 {{ sentiment.lhb_count }} 只上榜，其中今日涨停 {{ sentiment.zt_on_lhb_count }} 只</small></div>
       <div class="filter-bar">
-        <input type="text" id="lhbSearch" placeholder="搜索代码 / 名称 / 板块行业 / 游资席位 / 筹码定性 / 上榜原因..." />
+        <input type="text" id="lhbSearch" placeholder="搜索代码 / 名称 / 板块行业 / 游资名(如章盟主、开源西大街) / 风格 / 上榜原因..." />
         <select id="lhbFilter">
           <option value="all">全部上榜股</option>
           <option value="zt">仅今日涨停上榜</option>
           <option value="inst_buy">机构净买 (&gt;0)</option>
-          <option value="hot">知名游资 / 量化现身</option>
+          <option value="top_hot">👑 顶级格局游资现身</option>
+          <option value="relay_hot">⚡ 龙头接力游资现身</option>
+          <option value="oneday_hot">🔪 一日游席位警惕</option>
+          <option value="hot">全部知名游资 / 量化现身</option>
           <option value="lasa">拉萨散户接盘警惕 (≥30%)</option>
         </select>
         <span id="lhbFilterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
@@ -2682,13 +2696,25 @@ if (ctSecSel) {
 renderCounterTrendSummary();
 renderCounterTrendTable();
 
-// Render LHB Table
-function seatRoleBadge(role, tag) {
+// Render LHB Table & Famous Hot-Money Style Radar
+function hotStyleTypePill(st) {
+  if (st === "顶级格局游资") return `<span class="pill pill-up">👑顶级格局</span>`;
+  if (st === "龙头接力游资") return `<span class="pill pill-blue">⚡龙头接力</span>`;
+  if (st === "一日游警惕") return `<span class="pill pill-amber">🔪一日游警惕</span>`;
+  if (st === "量化通道") return `<span class="pill pill-purple">🤖量化通道</span>`;
+  if (st === "散户接盘警惕") return `<span class="pill pill-gray" style="color:var(--down);">👥散户警惕</span>`;
+  return st ? `<span class="pill pill-gray">${esc(st)}</span>` : "";
+}
+
+function seatRoleBadge(role, tag, styleType) {
   const txt = tag || role;
   if (role === "机构") return `<span class="pill pill-purple">${esc(txt)}</span>`;
   if (role === "北向") return `<span class="pill pill-blue">${esc(txt)}</span>`;
-  if (role === "知名游资") return `<span class="pill pill-up">${esc(txt)}</span>`;
-  if (role === "量化") return `<span class="pill pill-amber">${esc(txt)}</span>`;
+  if (role === "知名游资") {
+    const cls = styleType === "一日游警惕" ? "pill-amber" : (styleType === "龙头接力游资" ? "pill-blue" : "pill-up");
+    return `<span class="pill ${cls}">${esc(txt)}</span>`;
+  }
+  if (role === "量化") return `<span class="pill pill-purple">${esc(txt)}</span>`;
   if (role === "拉萨散户") return `<span class="pill pill-gray" style="color:var(--down);">${esc(txt)}</span>`;
   return "";
 }
@@ -2696,20 +2722,104 @@ function seatRoleBadge(role, tag) {
 function verdictPill(v) {
   if (!v) return "";
   if (v.includes("合力") || v.includes("机构主导") || v.includes("游资主封")) return `<span class="pill pill-up">${esc(v)}</span>`;
-  if (v.includes("拉萨") || v.includes("出货") || v.includes("净卖")) return `<span class="pill pill-amber">${esc(v)}</span>`;
+  if (v.includes("拉萨") || v.includes("出货") || v.includes("净卖") || v.includes("一日游")) return `<span class="pill pill-amber">${esc(v)}</span>`;
   return `<span class="pill pill-blue">${esc(v)}</span>`;
+}
+
+function renderHotMoneyRadarAndCatalog() {
+  const radar = REPORT_DATA.lhb_hot_money_radar || [];
+  const catalog = REPORT_DATA.lhb_hot_money_catalog || [];
+  const metaEl = document.getElementById("hotMoneyMeta");
+  const grid = document.getElementById("hotMoneyRadarGrid");
+  const catWrap = document.getElementById("hotMoneyCatalogWrap");
+  const catGrid = document.getElementById("hotMoneyCatalogGrid");
+  const toggleBtn = document.getElementById("hotMoneyCatalogToggleBtn");
+
+  if (toggleBtn && catWrap) {
+    toggleBtn.addEventListener("click", () => {
+      const hidden = catWrap.classList.toggle("hidden");
+      toggleBtn.textContent = hidden ? "📖 展开 A 股知名游资风格全图谱" : "📕 收起游资风格全图谱";
+    });
+  }
+
+  if (metaEl) {
+    const hotCnt = radar.filter(d => d.role === "知名游资").length;
+    const quantCnt = radar.filter(d => d.role === "量化").length;
+    metaEl.textContent = `今日龙虎榜共识别活跃知名游资 ${hotCnt} 家 / 知名量化通道 ${quantCnt} 家（点击任意游资名可在下方明细表精准筛选）`;
+  }
+
+  if (grid) {
+    if (!radar.length) {
+      grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12px;color:var(--text-muted);">当日龙虎榜前五席位中暂未匹配到典型知名游资，可点击右上角查看 A 股知名游资风格全图谱。</div></div>`;
+    } else {
+      grid.innerHTML = radar.slice(0, 12).map(d => {
+        const netCls = d.total_net >= 0 ? "c-up" : "c-down";
+        const stockCards = (d.stocks || []).slice(0, 5).map(st => renderStockItem({
+          name: st.name,
+          badgesHtml: `<span class="pill ${st.side === '买' ? 'pill-up' : (st.side === '卖' ? 'pill-gray' : 'pill-amber')}" style="font-size:10px;padding:1px 5px;${st.side === '卖' ? 'color:var(--down);' : ''}">${esc(st.side)}</span>${st.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}`,
+          metricHtml: `<span class="${st.net_amount >= 0 ? 'c-up' : 'c-down'}">${st.net_amount >= 0 ? '+' : ''}${fmtYuan(st.net_amount)}</span>`,
+          sectorHtml: sectorMicroTag(st.industry, st.primary_theme),
+          subText: fmtPct(st.pct_chg),
+          clickAttr: `onclick="openLhbOrStockModal('${st.code}')"`,
+        })).join("");
+        return `<div class="theme-card" style="${d.style_type === '顶级格局游资' ? 'border-color:rgba(220,38,38,0.35);' : (d.style_type === '一日游警惕' ? 'border-color:rgba(217,119,6,0.4);' : '')}">
+          <div class="theme-head">
+            <div class="theme-name" style="cursor:pointer;" onclick="document.getElementById('lhbSearch').value='${esc(d.tag)}';renderLhbTable();" title="点击在下方龙虎榜中筛选「${esc(d.tag)}」">
+              <span>${esc(d.tag)}</span> ${hotStyleTypePill(d.style_type)}
+            </div>
+            <span class="${netCls}" style="font-size:12.5px;font-weight:700;white-space:nowrap;">净${d.total_net >= 0 ? '+' : ''}${fmtYuan(d.total_net)}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text);font-weight:600;margin-bottom:3px;">风格：${esc(d.style_short)}</div>
+          <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;margin-bottom:6px;">${esc(d.style_desc)}<div style="color:var(--blue);margin-top:2px;">💡 ${esc(d.next_day_tip)}</div></div>
+          <div class="stock-list">${stockCards}</div>
+        </div>`;
+      }).join("");
+    }
+  }
+
+  if (catGrid && catalog.length) {
+    const groups = [
+      ["顶级格局游资", "👑 顶级格局游资（趋势大票 / 主线总龙 / 锁仓溢价高）"],
+      ["龙头接力游资", "⚡ 龙头接力 / 连板打板游资（情绪拐点 / 强弱转换）"],
+      ["一日游警惕", "🔪 一日游 / 次日易砸盘席位（防核按钮 / 忌无脑接盘）"],
+      ["量化通道", "🤖 知名量化 / 极速通道席位（高频做T / 冲高易兑现）"],
+      ["散户接盘警惕", "👥 散户大本营席位（高位接盘警示）"],
+    ];
+    catGrid.innerHTML = groups.map(([stKey, title]) => {
+      const members = catalog.filter(c => c.style_type === stKey);
+      if (!members.length) return "";
+      const rowsHtml = members.map(m => `
+        <div class="stock-item static" style="gap:3px;">
+          <div class="si-row">
+            <div class="si-left"><span class="si-name">${esc(m.tag)}</span><span class="si-sec-tag concept">${esc(m.style_short)}</span></div>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;">${esc(m.style_desc)}</div>
+          <div style="font-size:11px;color:var(--blue);">💡 ${esc(m.next_day_tip)}</div>
+          <div style="font-size:10.5px;color:var(--text-muted);">代表席位：${esc(m.seats_hint || '')}</div>
+        </div>
+      `).join("");
+      return `<div class="theme-card">
+        <div class="theme-head"><div class="theme-name">${esc(title)} <span class="pill pill-gray">${members.length}家</span></div></div>
+        <div class="stock-list">${rowsHtml}</div>
+      </div>`;
+    }).join("");
+  }
 }
 
 function renderLhbTable() {
   const q = (document.getElementById("lhbSearch").value || "").trim().toLowerCase();
   const f = document.getElementById("lhbFilter").value;
   const rows = (REPORT_DATA.lhb_stocks || []).filter(x => {
+    const hps = x.hot_money_profiles || [];
     if (f === "zt" && !x.is_zt_today) return false;
     if (f === "inst_buy" && !(x.inst_net_amount > 0)) return false;
+    if (f === "top_hot" && !hps.some(h => h.style_type === "顶级格局游资")) return false;
+    if (f === "relay_hot" && !hps.some(h => h.style_type === "龙头接力游资")) return false;
+    if (f === "oneday_hot" && !hps.some(h => h.style_type === "一日游警惕")) return false;
     if (f === "hot" && !(x.buy_seats || []).some(s => s.role === "知名游资" || s.role === "量化")) return false;
     if (f === "lasa" && !(x.lasa_buy_ratio_pct >= 30)) return false;
     if (q) {
-      const seatNames = [...(x.buy_seats||[]), ...(x.sell_seats||[])].map(s => s.name + " " + s.tag).join(" ");
+      const seatNames = [...(x.buy_seats||[]), ...(x.sell_seats||[])].map(s => s.name + " " + s.tag + " " + (s.style_short || "") + " " + (s.style_type || "")).join(" ");
       const hay = [x.code, x.name, x.industry, x.primary_theme, ...(x.concepts||[]), x.chip_verdict, x.lhb_summary, ...(x.reasons||[]), ...(x.seat_tags||[]), seatNames].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
@@ -2720,6 +2830,13 @@ function renderLhbTable() {
     const lhbConPills = (x.concepts || []).slice(0, 3).map(c =>
       `<span class="pill pill-blue" style="font-size:10px;padding:1px 4px;margin:1px 2px 0 0;cursor:pointer;" onclick="event.stopPropagation();document.getElementById('lhbSearch').value='${esc(c)}';renderLhbTable();">${esc(c)}</span>`
     ).join("");
+    const hotPills = (x.hot_money_profiles || []).slice(0, 4).map(h => {
+      const cls = h.style_type === "顶级格局游资" ? "pill-up"
+        : (h.style_type === "龙头接力游资" ? "pill-blue"
+        : (h.style_type === "一日游警惕" ? "pill-amber" : "pill-purple"));
+      const tip = `${h.tag}（${h.style_type}·${h.style_short}）：${h.style_desc}｜${h.next_day_tip}`;
+      return `<span class="pill ${cls}" style="font-size:10px;padding:1px 5px;margin:1px 3px 2px 0;cursor:pointer;" title="${esc(tip)}" onclick="event.stopPropagation();document.getElementById('lhbSearch').value='${esc(h.tag)}';renderLhbTable();">${esc(h.side)}·${esc(h.tag)}<span style="opacity:0.82;font-weight:400;">[${esc(h.style_short)}]</span></span>`;
+    }).join("");
     return `
     <tr onclick="openLhbOrStockModal('${x.code}')">
       <td>
@@ -2738,7 +2855,10 @@ function renderLhbTable() {
       <td class="num ${x.north_net_amount > 0 ? 'c-up' : (x.north_net_amount < 0 ? 'c-down' : '')}">${(x.buy_seats && x.buy_seats.length) ? fmtYuan(x.north_net_amount) : '-'}</td>
       <td class="center ${x.lasa_buy_ratio_pct >= 30 ? 'c-amber' : ''}">${(x.buy_seats && x.buy_seats.length) ? x.lasa_buy_ratio_pct.toFixed(0) + '%' : '-'}</td>
       <td class="center">${verdictPill(x.chip_verdict)}</td>
-      <td class="proc-cell">${esc(x.lhb_summary)}</td>
+      <td class="proc-cell">
+        ${hotPills ? `<div style="margin-bottom:3px;display:flex;flex-wrap:wrap;">${hotPills}</div>` : ''}
+        <div>${esc(x.lhb_summary)}</div>
+      </td>
       <td style="font-size:11.5px;color:var(--text-muted);max-width:210px;">${esc((x.reasons||[]).join("；"))}</td>
     </tr>
   `;
@@ -2746,6 +2866,7 @@ function renderLhbTable() {
 }
 document.getElementById("lhbSearch").addEventListener("input", renderLhbTable);
 document.getElementById("lhbFilter").addEventListener("change", renderLhbTable);
+renderHotMoneyRadarAndCatalog();
 renderLhbTable();
 
 // Render Secondary Tabs (ZB, DT, Prev ZT)
@@ -2850,14 +2971,20 @@ function fillLhbModalSection(lhbItem) {
   document.getElementById("mLhbSummary").innerHTML = `<strong>筹码定性：${esc(lhbItem.chip_verdict)}</strong> — ${esc(lhbItem.lhb_summary)}`;
   document.getElementById("mLhbBuyBody").innerHTML = (lhbItem.buy_seats || []).map(st => `
     <tr style="cursor:default;">
-      <td>${esc(st.name)} ${seatRoleBadge(st.role, st.tag)}</td>
+      <td>
+        <div>${esc(st.name)} ${seatRoleBadge(st.role, st.tag, st.style_type)}${st.style_short ? ` <span class="si-sec-tag concept" style="font-size:10px;">${esc(st.style_short)}</span>` : ''}</div>
+        ${st.style_desc ? `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${esc(st.style_desc)}</div>` : ''}
+      </td>
       <td class="num c-up">${fmtYuan(st.buy_amount)}</td>
       <td class="num ${st.net_amount >= 0 ? 'c-up' : 'c-down'}">${fmtYuan(st.net_amount)}</td>
     </tr>
   `).join("");
   document.getElementById("mLhbSellBody").innerHTML = (lhbItem.sell_seats || []).map(st => `
     <tr style="cursor:default;">
-      <td>${esc(st.name)} ${seatRoleBadge(st.role, st.tag)}</td>
+      <td>
+        <div>${esc(st.name)} ${seatRoleBadge(st.role, st.tag, st.style_type)}${st.style_short ? ` <span class="si-sec-tag concept" style="font-size:10px;">${esc(st.style_short)}</span>` : ''}</div>
+        ${st.style_desc ? `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${esc(st.style_desc)}</div>` : ''}
+      </td>
       <td class="num c-down">${fmtYuan(st.sell_amount)}</td>
       <td class="num ${st.net_amount >= 0 ? 'c-up' : 'c-down'}">${fmtYuan(st.net_amount)}</td>
     </tr>
@@ -3239,6 +3366,8 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
         "ths_snapshot": report.ths_snapshot,
         "big_money_radar": report.big_money_radar,
         "counter_trend_resisters": report.counter_trend_resisters,
+        "lhb_hot_money_radar": report.lhb_hot_money_radar,
+        "lhb_hot_money_catalog": report.lhb_hot_money_catalog,
         "market_ma_scan_meta": report.market_ma_scan_meta,
         "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
         "industry_counts": report.industry_counts,
