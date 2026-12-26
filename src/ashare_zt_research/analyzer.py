@@ -438,6 +438,7 @@ def build_daily_report(
     fuyao_raw: dict[str, Any] | None = None,
     market_ma_scan_raw: dict[str, Any] | None = None,
     big_money_radar_raw: dict[str, Any] | None = None,
+    counter_trend_raw: dict[str, Any] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -1138,6 +1139,7 @@ def build_daily_report(
         ladder=ladder,
         ths_snapshot=ths_snapshot,
         big_money_radar=big_money_radar_raw or {},
+        counter_trend_resisters=counter_trend_raw or {},
         market_ma_align_stocks=market_ma_stocks,
         market_ma_scan_meta=market_ma_scan_meta,
     )

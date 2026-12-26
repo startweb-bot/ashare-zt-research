@@ -1029,5 +1029,94 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_bm.auto_filter.ref = f"A1:{get_column_letter(len(bm_headers))}{ws_bm.max_row}"
     _apply_table_widths(ws_bm, [18, 10, 24, 15, 24, 15, 22, 16, 16, 15, 22])
 
+    # ------------------------------------------------------------------
+    # Sheet 13: 弱势板块逆势抗跌榜 ('该弱不弱即为强')
+    # ------------------------------------------------------------------
+    ct = report.counter_trend_resisters or {}
+    ws_ct = wb.create_sheet("弱势板块逆势抗跌榜")
+    ct_headers = [
+        "序号",
+        "抗跌强势分",
+        "抗跌分层",
+        "代码",
+        "名称",
+        "交易权限标记",
+        "所属弱势板块",
+        "板块当日跌幅(%)",
+        "细分行业",
+        "核心概念标签",
+        "个股涨跌幅(%)",
+        "相对板块超额(%)",
+        "当日主力净额(万)",
+        "主力净占比(%)",
+        "近5日主力(万)",
+        "5日净入天数",
+        "成交额(亿)",
+        "换手率(%)",
+        "今日涨停",
+        "叠加均线合一",
+        "该弱不弱逻辑说明",
+    ]
+    ws_ct.append(ct_headers)
+    _style_header_row(ws_ct, 1, len(ct_headers))
+    for i, x in enumerate(ct.get("items") or [], start=1):
+        bt = x.get("board_type", "主板")
+        perm = "⚠️创业板(需权限)" if bt == "创业板" else ("⚠️科创板(需权限)" if bt == "科创板" else ("北交所(需权限)" if bt == "北交所" else "主板(可直接买卖)"))
+        ind_str = x.get("industry", "") + (f"·{x.get('sub_industry')}" if x.get("sub_industry") else "")
+        ws_ct.append(
+            [
+                i,
+                x.get("resilience_score", 0),
+                x.get("tier", ""),
+                x.get("code", ""),
+                x.get("name", ""),
+                perm,
+                x.get("weak_sector", ""),
+                x.get("sector_pct_chg", 0),
+                ind_str,
+                "、".join(x.get("concepts") or []),
+                x.get("pct_chg", 0),
+                x.get("excess_pct", 0),
+                round(x.get("main_net_amount", 0) / 1e4, 1) if x.get("flow_source") == "sina" else "",
+                x.get("main_net_pct", 0) if x.get("flow_source") == "sina" else "",
+                round(x.get("main_net_5d", 0) / 1e4, 1) if x.get("flow_source") == "sina" else "",
+                x.get("pos_days_5d", 0) if x.get("flow_source") == "sina" else "",
+                round(x.get("turnover_amount", 0) / 1e8, 2),
+                x.get("turnover_rate", 0),
+                "涨停" if x.get("is_zt_today") else "",
+                x.get("ma_align_stage", ""),
+                x.get("resilience_note", ""),
+            ]
+        )
+        r_i = i + 1
+        ws_ct.row_dimensions[r_i].height = 28
+        for c_i in range(1, len(ct_headers) + 1):
+            cell = ws_ct.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (9, 10, 21) else "center",
+                vertical="center",
+                wrap_text=(c_i in (10, 21)),
+            )
+        if x.get("tier") == "逆势大涨·领涨突围":
+            ws_ct.cell(row=r_i, column=3).font = RED_FONT
+            ws_ct.cell(row=r_i, column=3).fill = RED_BG
+        elif x.get("tier") == "横盘抗跌·拒绝杀跌":
+            ws_ct.cell(row=r_i, column=3).font = AMBER_FONT
+            ws_ct.cell(row=r_i, column=3).fill = AMBER_BG
+        if bt in ("创业板", "科创板"):
+            ws_ct.cell(row=r_i, column=6).font = AMBER_FONT
+            ws_ct.cell(row=r_i, column=6).fill = AMBER_BG
+        ws_ct.cell(row=r_i, column=8).font = GREEN_FONT
+        ws_ct.cell(row=r_i, column=11).font = RED_FONT if x.get("pct_chg", 0) >= 0 else GREEN_FONT
+        ws_ct.cell(row=r_i, column=12).font = RED_FONT
+        if x.get("flow_source") == "sina":
+            ws_ct.cell(row=r_i, column=13).font = RED_FONT if x.get("main_net_amount", 0) >= 0 else GREEN_FONT
+
+    ws_ct.freeze_panes = "F2"
+    ws_ct.auto_filter.ref = f"A1:{get_column_letter(len(ct_headers))}{ws_ct.max_row}"
+    _apply_table_widths(ws_ct, [6, 11, 18, 10, 12, 16, 13, 14, 18, 26, 13, 14, 15, 13, 14, 11, 11, 10, 9, 15, 48])
+
     wb.save(out)
     return out

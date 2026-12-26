@@ -13,6 +13,7 @@ import requests
 
 from .analyzer import build_daily_report, format_yuan
 from .big_money import fetch_big_money_radar
+from .counter_trend import fetch_counter_trend_resisters
 from .exporter_excel import export_excel
 from .exporter_html import export_html
 from .exporter_pages import update_pages_site
@@ -424,6 +425,30 @@ def main(argv: list[str] | None = None) -> int:
             f"三线突破 {sc.get('三线合一·刚突破', 0)} / 三线粘合 {sc.get('三线合一·紧密粘合', 0)} 只"
         )
 
+    # Weak-sector counter-trend strength scanner ('该弱不弱即为强')
+    counter_trend_raw: dict = {}
+    print("    正在扫描弱势下跌板块中的「逆势走强 / 横盘抗跌（该弱不弱即为强）」标的...")
+    ma_stage_by_code = {
+        str(x.get("code") or "").zfill(6): str(x.get("ma_align_stage") or "")
+        for x in (market_ma_scan_raw.get("items") or [])
+    }
+    counter_trend_raw = fetch_counter_trend_resisters(
+        fetcher=fetcher,
+        date_yyyymmdd=date_yyyymmdd,
+        zt_code_set=zt_code_set,
+        ma_align_map=ma_stage_by_code,
+        fuyao_hot_map=(fuyao_raw.get("hot_map") or {}),
+        ths_industries=(ths_sector_raw.get("industries") or []),
+    )
+    if counter_trend_raw.get("enabled"):
+        tc = counter_trend_raw.get("tier_counts") or {}
+        print(
+            f"    逆势抗跌扫描完成：弱势板块 {counter_trend_raw.get('weak_sector_count', 0)} 个｜"
+            f"逆势大涨 {tc.get('逆势大涨·领涨突围', 0)} / 逆势收红 {tc.get('逆势收红·抗跌走稳', 0)} / "
+            f"横盘抗跌 {tc.get('横盘抗跌·拒绝杀跌', 0)} 只（精选 {len(counter_trend_raw.get('items') or [])} 只，"
+            f"主力净入托盘 {counter_trend_raw.get('main_inflow_count', 0)} 只）"
+        )
+
     report = build_daily_report(
         date_yyyymmdd=date_yyyymmdd,
         zt_df=zt_df,
@@ -449,6 +474,7 @@ def main(argv: list[str] | None = None) -> int:
         fuyao_raw=fuyao_raw,
         market_ma_scan_raw=market_ma_scan_raw,
         big_money_radar_raw=big_money_radar_raw,
+        counter_trend_raw=counter_trend_raw,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -472,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
             "policy_signals": [ps.to_dict() for ps in report.policy_signals],
             "ths_snapshot": report.ths_snapshot,
             "big_money_radar": report.big_money_radar,
+            "counter_trend_resisters": report.counter_trend_resisters,
             "market_ma_scan_meta": report.market_ma_scan_meta,
             "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
         }
@@ -710,6 +737,25 @@ def main(argv: list[str] | None = None) -> int:
                 if g.get("items")
             )
             print(f"  - 四大机构重仓 [{ih.get('report_date')}]: {g_str}")
+
+    ct = report.counter_trend_resisters or {}
+    if ct.get("enabled"):
+        tc = ct.get("tier_counts") or {}
+        items_ct = ct.get("items") or []
+        print(
+            f"\n🛡️ 弱势板块「该弱不弱即为强」逆势抗跌筛选（弱势板块 {ct.get('weak_sector_count', 0)} 个｜"
+            f"逆势大涨 {tc.get('逆势大涨·领涨突围', 0)} / 逆势收红 {tc.get('逆势收红·抗跌走稳', 0)} / "
+            f"横盘抗跌 {tc.get('横盘抗跌·拒绝杀跌', 0)} 只）:"
+        )
+        for tier_lbl, lim in [("逆势大涨·领涨突围", 4), ("逆势收红·抗跌走稳", 3), ("横盘抗跌·拒绝杀跌", 4)]:
+            grp = [x for x in items_ct if x.get("tier") == tier_lbl][:lim]
+            for x in grp:
+                bd_s = f"[⚠️{x['board_type']}] " if x["board_type"] in ("创业板", "科创板") else ""
+                mn_s = f"主力{format_yuan(x['main_net_amount'])}" if x.get("flow_source") == "sina" else ""
+                print(
+                    f"  - [{tier_lbl[:4]}] {bd_s}{x['name']}({x['code']}) [{x['weak_sector']}{x['sector_pct_chg']:+.1f}%] "
+                    f"个股{x['pct_chg']:+.2f}%(超额+{x['excess_pct']:.1f}%) | {mn_s} | 额{format_yuan(x['turnover_amount'])}"
+                )
 
     print("\n✅ 报告已生成:")
     print(f"  - 交互式 HTML 报告: {html_path.resolve()}")

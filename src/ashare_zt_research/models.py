@@ -503,5 +503,6 @@ class DailyResearchReport:
     ladder: dict[str, list[StockZTDetail]]
     ths_snapshot: dict[str, Any] = field(default_factory=dict)
     big_money_radar: dict[str, Any] = field(default_factory=dict)
+    counter_trend_resisters: dict[str, Any] = field(default_factory=dict)
     market_ma_align_stocks: list[MarketMAAlignStock] = field(default_factory=list)
     market_ma_scan_meta: dict[str, Any] = field(default_factory=dict)
