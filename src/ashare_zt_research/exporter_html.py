@@ -335,8 +335,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <button class="tab-btn" data-tab="policy-tab">国家政策雷达 ({{ sentiment.policy_count }})</button>
         <button class="tab-btn" data-tab="zt-table">涨停明细与过程 ({{ sentiment.zt_count }})</button>
         <button class="tab-btn" data-tab="lhb-table">龙虎榜资金 ({{ sentiment.lhb_count }})</button>
-        <button class="tab-btn" data-tab="zb-table">炸板池 ({{ sentiment.zb_count }})</button>
-        <button class="tab-btn" data-tab="dt-table">跌停池 ({{ sentiment.dt_count }})</button>
+        <button class="tab-btn" data-tab="zbdt-table">炸板/跌停池 ({{ sentiment.zb_count }}/{{ sentiment.dt_count }})</button>
         <button class="tab-btn" data-tab="prev-table">昨日涨停溢价 ({{ sentiment.prev_zt_count }})</button>
       </div>
       <button class="theme-toggle" id="themeBtn">切换深色模式</button>
@@ -906,10 +905,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- TAB 3: ZB Table -->
-  <section id="tab-zb-table" class="hidden">
-    <div class="panel">
-      <div class="panel-title">当日炸板股池（触及涨停但收盘未封住）<small>共 {{ sentiment.zb_count }} 只</small></div>
+  <!-- TAB 3: Combined ZB & DT Table -->
+  <section id="tab-zbdt-table" class="hidden">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      <button type="button" class="mkt-idx-btn active" data-zbdt="all" style="padding:5px 12px;font-size:12px;">全部展示（炸板 {{ sentiment.zb_count }} + 跌停 {{ sentiment.dt_count }}）</button>
+      <button type="button" class="mkt-idx-btn" data-zbdt="zb" style="padding:5px 12px;font-size:12px;">仅看炸板池 ({{ sentiment.zb_count }})</button>
+      <button type="button" class="mkt-idx-btn" data-zbdt="dt" style="padding:5px 12px;font-size:12px;">仅看跌停池 ({{ sentiment.dt_count }})</button>
+    </div>
+    <div class="panel" id="zbSubPanel">
+      <div class="panel-title">当日炸板股池（触及涨停但收盘未封住）<small>共 {{ sentiment.zb_count }} 只 ｜ 封板率 {{ sentiment.seal_rate_pct }}%</small></div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -923,11 +927,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         </table>
       </div>
     </div>
-  </section>
-
-  <!-- TAB 4: DT Table -->
-  <section id="tab-dt-table" class="hidden">
-    <div class="panel">
+    <div class="panel" id="dtSubPanel">
       <div class="panel-title">当日跌停股池 <small>共 {{ sentiment.dt_count }} 只</small></div>
       <div class="table-wrap">
         <table>
@@ -1089,9 +1089,20 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     const target = btn.dataset.tab;
-    ["overview", "potential-tab", "ma-scan-tab", "counter-tab", "policy-tab", "zt-table", "lhb-table", "zb-table", "dt-table", "prev-table"].forEach(id => {
+    ["overview", "potential-tab", "ma-scan-tab", "counter-tab", "policy-tab", "zt-table", "lhb-table", "zbdt-table", "prev-table"].forEach(id => {
       document.getElementById("tab-" + id).classList.toggle("hidden", id !== target);
     });
+  });
+});
+
+// Sub-toggle inside combined 炸板/跌停池 tab
+document.querySelectorAll("[data-zbdt]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-zbdt]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const mode = btn.dataset.zbdt;
+    document.getElementById("zbSubPanel").classList.toggle("hidden", mode === "dt");
+    document.getElementById("dtSubPanel").classList.toggle("hidden", mode === "zb");
   });
 });
 
