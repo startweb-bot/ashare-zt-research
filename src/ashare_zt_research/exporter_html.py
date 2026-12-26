@@ -91,11 +91,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     padding: 7px 12px; border-radius: 9px; cursor: pointer; font-size: 12.5px;
   }
 
-  /* KPI Grid */
+  /* KPI Grid (8 cards -> clean 4x2 symmetry on desktop, 2x4 on mobile) */
   .kpi-grid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px; margin-bottom: 18px;
   }
+  @media (max-width: 960px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .kpi-card {
     background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
     padding: 13px 15px; box-shadow: var(--shadow);
