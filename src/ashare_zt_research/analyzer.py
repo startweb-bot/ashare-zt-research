@@ -17,6 +17,7 @@ from .models import (
     IndexQuote,
     IntradayBar,
     LHBStock,
+    MarketMAAlignStock,
     MarketOverview,
     MarketSentiment,
     PreviousZTStock,
@@ -435,6 +436,7 @@ def build_daily_report(
     benchmark_series: dict[str, dict[str, float]] | None = None,
     ths_sector_raw: dict[str, Any] | None = None,
     fuyao_raw: dict[str, Any] | None = None,
+    market_ma_scan_raw: dict[str, Any] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -917,6 +919,93 @@ def build_daily_report(
     # 5.7 Multi-factor potential-stock scoring
     score_potential_stocks(zt_stocks, theme_clusters, policy_signals)
 
+    # 5.8 Assemble full-market 四线合一 / 三线合一 screening results (cross-tagged with ZT & Fuyao hot list)
+    ma_raw = market_ma_scan_raw or {}
+    f_hot_map = (fuyao_raw or {}).get("hot_map") or {}
+    market_ma_stocks: list[MarketMAAlignStock] = []
+    seen_ma_codes: set[str] = set()
+    for item in ma_raw.get("items") or []:
+        c = str(item.get("code") or "").zfill(6)
+        if not c or c in seen_ma_codes:
+            continue
+        seen_ma_codes.add(c)
+        hot_info = f_hot_map.get(c) or {}
+        market_ma_stocks.append(
+            MarketMAAlignStock(
+                code=c,
+                name=str(item.get("name") or ""),
+                market=code_to_market(c),
+                board_type=code_to_board_type(c),
+                close_price=round(_safe_float(item.get("close_price")), 2),
+                pct_chg=round(_safe_float(item.get("pct_chg")), 2),
+                turnover_amount=_safe_float(item.get("turnover_amount") or item.get("est_amount")),
+                turnover_rate=round(_safe_float(item.get("turnover_rate")), 2),
+                circulating_mv=_safe_float(item.get("circulating_mv")),
+                is_zt_today=(c in zt_codes),
+                fuyao_hot_rank=_safe_int(hot_info.get("rank")),
+                ma_align_stage=str(item.get("ma_align_stage") or ""),
+                ma5=round(_safe_float(item.get("ma5")), 2),
+                ma10=round(_safe_float(item.get("ma10")), 2),
+                ma20=round(_safe_float(item.get("ma20")), 2),
+                ma60=round(_safe_float(item.get("ma60")), 2),
+                ma3_spread_pct=round(_safe_float(item.get("ma3_spread_pct"), 999.0), 2),
+                ma4_spread_pct=round(_safe_float(item.get("ma4_spread_pct"), 999.0), 2),
+                pre_min_spread_pct=round(_safe_float(item.get("pre_min_spread_pct"), 999.0), 2),
+                tight_days_10d=_safe_int(item.get("tight_days_10d")),
+                vol_ratio_5d=round(_safe_float(item.get("vol_ratio_5d"), 1.0), 2),
+                pierce_lines=bool(item.get("pierce_lines")),
+                quality_score=round(_safe_float(item.get("quality_score")), 1),
+                ma_align_note=str(item.get("ma_align_note") or ""),
+            )
+        )
+    # Ensure any ZT stock that hit 四线/三线合一 is always included in full-market list too
+    for s in zt_stocks:
+        if s.ma_align_stage != "未粘合" and s.code not in seen_ma_codes:
+            seen_ma_codes.add(s.code)
+            is4 = s.ma_align_stage.startswith("四线")
+            market_ma_stocks.append(
+                MarketMAAlignStock(
+                    code=s.code,
+                    name=s.name,
+                    market=s.market,
+                    board_type=s.board_type,
+                    close_price=s.close_price,
+                    pct_chg=s.pct_chg,
+                    turnover_amount=s.turnover_amount,
+                    turnover_rate=s.turnover_rate,
+                    circulating_mv=s.circulating_mv,
+                    is_zt_today=True,
+                    fuyao_hot_rank=s.fuyao_hot_rank,
+                    ma_align_stage=s.ma_align_stage,
+                    ma5=s.ma5,
+                    ma10=s.ma10,
+                    ma20=s.ma20,
+                    ma60=s.ma60,
+                    ma3_spread_pct=s.ma3_spread_pct,
+                    ma4_spread_pct=s.ma4_spread_pct,
+                    pre_min_spread_pct=s.ma4_pre_min_spread_pct if is4 else s.ma3_pre_min_spread_pct,
+                    tight_days_10d=s.ma4_tight_days_10d if is4 else s.ma3_tight_days_10d,
+                    vol_ratio_5d=s.vol_ratio_5d,
+                    pierce_lines=s.pierce_4_lines if is4 else s.pierce_3_lines,
+                    quality_score=85.0 if is4 else 72.0,
+                    ma_align_note=s.ma_align_note,
+                )
+            )
+    stage_order = {
+        "四线合一·刚突破": 0,
+        "四线合一·紧密粘合": 1,
+        "三线合一·刚突破": 2,
+        "三线合一·紧密粘合": 3,
+    }
+    market_ma_stocks.sort(key=lambda x: (stage_order.get(x.ma_align_stage, 9), -x.quality_score, -x.pct_chg))
+    market_ma_scan_meta = {
+        "enabled": bool(ma_raw.get("enabled")),
+        "scanned_count": int(ma_raw.get("scanned_count") or 0),
+        "total_hits": int(ma_raw.get("total_hits") or len(market_ma_stocks)),
+        "displayed_count": len(market_ma_stocks),
+        "stage_counts": ma_raw.get("stage_counts") or {},
+    }
+
     # 6. Market sentiment KPIs
     zt_count = len(zt_stocks)
     zb_count = len(zb_stocks)
@@ -1004,4 +1093,6 @@ def build_daily_report(
         session_counts=session_counts,
         ladder=ladder,
         ths_snapshot=ths_snapshot,
+        market_ma_align_stocks=market_ma_stocks,
+        market_ma_scan_meta=market_ma_scan_meta,
     )

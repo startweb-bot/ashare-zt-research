@@ -252,6 +252,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="tab-bar">
         <button class="tab-btn active" data-tab="overview">总览与题材主线</button>
         <button class="tab-btn" data-tab="potential-tab">潜力观察榜 &amp; 资金流向</button>
+        <button class="tab-btn" data-tab="ma-scan-tab">🧲 全市场四线/三线合一 ({{ market_ma_count }})</button>
         <button class="tab-btn" data-tab="policy-tab">国家政策雷达 ({{ sentiment.policy_count }})</button>
         <button class="tab-btn" data-tab="zt-table">涨停明细与过程 ({{ sentiment.zt_count }})</button>
         <button class="tab-btn" data-tab="lhb-table">龙虎榜资金 ({{ sentiment.lhb_count }})</button>
@@ -421,6 +422,64 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </tr>
           </thead>
           <tbody id="potTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 1.3: Full-Market 四线合一 / 三线合一 Scanner -->
+  <section id="tab-ma-scan-tab" class="hidden">
+    <div class="panel">
+      <div class="panel-title">🌐 全市场 A 股四线合一 / 三线合一雷达（不限于涨停股）<small id="maScanMeta">扫描全市场非 ST A 股，按「四线=MA5/10/20/60、三线=MA5/10/20」同时捕获刚放量突破启动与极度粘合潜伏标的</small></div>
+      <div class="theme-grid" id="marketMaSummaryGrid"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">全市场四线/三线合一精选明细 <small>点击今日涨停股可直接弹窗看 1 分钟分时；已过滤成交额过低的僵尸票</small></div>
+      <div class="filter-bar">
+        <input type="text" id="maScanSearch" placeholder="搜索代码 / 名称 / 形态 / 说明..." />
+        <select id="maScanStageFilter">
+          <option value="">全部形态分级</option>
+          <option value="all_4">仅四线合一（突破+粘合）</option>
+          <option value="all_3">仅三线合一（突破+粘合）</option>
+          <option value="四线合一·刚突破">四线合一·刚突破</option>
+          <option value="四线合一·紧密粘合">四线合一·紧密粘合</option>
+          <option value="三线合一·刚突破">三线合一·刚突破</option>
+          <option value="三线合一·紧密粘合">三线合一·紧密粘合</option>
+        </select>
+        <select id="maScanTypeFilter">
+          <option value="">全部状态（涨停 + 非涨停）</option>
+          <option value="non_zt">仅非涨停（潜伏 / 刚启动）</option>
+          <option value="zt_only">仅今日涨停</option>
+          <option value="pierce">仅一阳穿四线 / 一阳穿三线</option>
+          <option value="hot">仅同花顺热榜 Top100</option>
+        </select>
+        <select id="maScanSortSelect">
+          <option value="quality_score">按形态质量分排序</option>
+          <option value="pct_chg">按当日涨幅排序</option>
+          <option value="tightest">按当前离散度最紧排序</option>
+          <option value="vol_ratio_5d">按 5 日量比排序</option>
+          <option value="turnover_amount">按成交额排序</option>
+        </select>
+        <span id="maScanFilterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="center">质量分</th>
+              <th class="center">均线合一形态</th>
+              <th class="center">股票</th>
+              <th class="num">当日涨幅</th>
+              <th class="num">收盘价</th>
+              <th class="center">当前离散 / 突破前最紧</th>
+              <th class="center">近10日粘合</th>
+              <th class="num">5日量比</th>
+              <th class="num">成交额 / 换手 / 流值</th>
+              <th class="center">MA5 / 10 / 20 / 60</th>
+              <th>形态测算说明</th>
+            </tr>
+          </thead>
+          <tbody id="maScanTbody"></tbody>
         </table>
       </div>
     </div>
@@ -722,7 +781,7 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     const target = btn.dataset.tab;
-    ["overview", "potential-tab", "policy-tab", "zt-table", "lhb-table", "zb-table", "dt-table", "prev-table"].forEach(id => {
+    ["overview", "potential-tab", "ma-scan-tab", "policy-tab", "zt-table", "lhb-table", "zb-table", "dt-table", "prev-table"].forEach(id => {
       document.getElementById("tab-" + id).classList.toggle("hidden", id !== target);
     });
   });
@@ -1295,6 +1354,118 @@ renderMaAlignRadar();
 renderPotentialTierCards();
 renderPotentialTable();
 
+// Render Full-Market 四线合一 / 三线合一 Tab
+function renderMarketMaScanSummary() {
+  const meta = REPORT_DATA.market_ma_scan_meta || {};
+  const list = REPORT_DATA.market_ma_align_stocks || [];
+  const metaEl = document.getElementById("maScanMeta");
+  const grid = document.getElementById("marketMaSummaryGrid");
+  if (!grid) return;
+  if (!meta.enabled && !list.length) {
+    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12.5px;color:var(--text-muted);">本次运行未开启全市场四线/三线合一扫描（去掉 --no-market-ma-scan 即可启用）。</div></div>`;
+    return;
+  }
+  const sc = meta.stage_counts || {};
+  if (metaEl) {
+    metaEl.textContent = `全市场共扫描 ${meta.scanned_count || 0} 只非 ST A 股 ｜ 全市场总命中 ${meta.total_hits || list.length} 只（展示精选 ${list.length} 只，含非涨停启动与潜伏标的）`;
+  }
+  const groups = [
+    ["四线合一·刚突破", "MA5/10/20/60 粘合后放量阳线突破（含非涨停启动 + 涨停起爆）"],
+    ["四线合一·紧密粘合", "MA5/10/20/60 离散度 ≤ 2.5% 极度粘合蓄势（待变盘潜伏池）"],
+    ["三线合一·刚突破", "MA5/10/20 粘合后放量阳线突破（短中期启动信号）"],
+    ["三线合一·紧密粘合", "MA5/10/20 离散度 ≤ 1.8% 极度粘合蓄势（短线变盘观察池）"],
+  ];
+  grid.innerHTML = groups.map(([stage, desc]) => {
+    const items = list.filter(x => x.ma_align_stage === stage);
+    const totalCnt = sc[stage] !== undefined ? sc[stage] : items.length;
+    const is4 = stage.startsWith("四线");
+    const chips = items.slice(0, 10).map(x => {
+      const sp = is4 ? x.ma4_spread_pct : x.ma3_spread_pct;
+      const clickAttr = x.is_zt_today ? `onclick="openStockModal('${x.code}')"` : `onclick="document.getElementById('maScanSearch').value='${esc(x.code)}';renderMarketMaScanTable();"`;
+      return `<div class="stock-chip" ${clickAttr} title="${esc(x.ma_align_note||'')}">
+        <span class="nm">${esc(x.name)}</span>
+        ${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}
+        ${x.fuyao_hot_rank > 0 ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}
+        <span class="meta">${fmtPct(x.pct_chg)} · 离散${Number(sp).toFixed(1)}% · 量${Number(x.vol_ratio_5d||1).toFixed(1)}x</span>
+      </div>`;
+    }).join("");
+    return `<div class="theme-card">
+      <div class="theme-head">
+        <div class="theme-name">${maAlignPill(stage)} <span class="pill pill-gray">全市场 ${totalCnt} 只</span></div>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
+      <div class="chip-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无符合高质量条件的标的</span>'}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderMarketMaScanTable() {
+  const q = (document.getElementById("maScanSearch").value || "").trim().toLowerCase();
+  const sf = document.getElementById("maScanStageFilter").value;
+  const tf = document.getElementById("maScanTypeFilter").value;
+  const sk = document.getElementById("maScanSortSelect").value;
+  const all = REPORT_DATA.market_ma_align_stocks || [];
+  let rows = all.filter(x => {
+    if (sf === "all_4" && !(x.ma_align_stage || "").startsWith("四线")) return false;
+    if (sf === "all_3" && !(x.ma_align_stage || "").startsWith("三线")) return false;
+    if (sf && sf !== "all_4" && sf !== "all_3" && x.ma_align_stage !== sf) return false;
+    if (tf === "non_zt" && x.is_zt_today) return false;
+    if (tf === "zt_only" && !x.is_zt_today) return false;
+    if (tf === "pierce" && !x.pierce_lines) return false;
+    if (tf === "hot" && !(x.fuyao_hot_rank > 0)) return false;
+    if (q) {
+      const hay = [x.code, x.name, x.board_type, x.ma_align_stage, x.ma_align_note].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  rows.sort((a, b) => {
+    if (sk === "tightest") {
+      const sa = (a.ma_align_stage || "").startsWith("四线") ? a.ma4_spread_pct : a.ma3_spread_pct;
+      const sb = (b.ma_align_stage || "").startsWith("四线") ? b.ma4_spread_pct : b.ma3_spread_pct;
+      return sa - sb;
+    }
+    return (b[sk] - a[sk]) || (b.quality_score - a.quality_score);
+  });
+  document.getElementById("maScanFilterCount").textContent = `显示 ${rows.length} / ${all.length} 只`;
+  document.getElementById("maScanTbody").innerHTML = rows.map(x => {
+    const is4 = (x.ma_align_stage || "").startsWith("四线");
+    const curSp = is4 ? x.ma4_spread_pct : x.ma3_spread_pct;
+    const trClick = x.is_zt_today ? `onclick="openStockModal('${x.code}')"` : `style="cursor:default;"`;
+    return `<tr ${trClick}>
+      <td class="center"><strong style="font-size:14.5px;" class="${x.quality_score >= 75 ? 'c-up' : 'c-blue'}">${Number(x.quality_score||0).toFixed(0)}</strong></td>
+      <td class="center">${maAlignPill(x.ma_align_stage)}</td>
+      <td class="center">
+        <div style="font-weight:700;">${esc(x.name)}${x.is_zt_today ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}${x.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}${x.pierce_lines ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">穿线</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(x.code)} · ${esc(x.board_type)}</div>
+      </td>
+      <td class="num ${x.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${fmtPct(x.pct_chg)}</td>
+      <td class="num">${Number(x.close_price||0).toFixed(2)}</td>
+      <td class="center">
+        <div style="font-weight:600;">${Number(curSp).toFixed(1)}%</div>
+        <div style="font-size:11px;color:var(--text-muted);">前最紧 ${Number(x.pre_min_spread_pct||0).toFixed(1)}%</div>
+      </td>
+      <td class="center">${x.tight_days_10d}天</td>
+      <td class="num ${x.vol_ratio_5d >= 2 ? 'c-up' : ''}" style="font-weight:600;">${Number(x.vol_ratio_5d||1).toFixed(1)}x</td>
+      <td class="num">
+        <div>${fmtYuan(x.turnover_amount)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${x.turnover_rate ? '换' + Number(x.turnover_rate).toFixed(1) + '%' : ''}${x.circulating_mv ? ' · 流' + fmtYuan(x.circulating_mv) : ''}</div>
+      </td>
+      <td class="center" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${x.ma5}/${x.ma10}/${x.ma20}/${x.ma60||'-'}</td>
+      <td class="proc-cell">${esc(x.ma_align_note)}</td>
+    </tr>`;
+  }).join("");
+}
+["maScanSearch", "maScanStageFilter", "maScanTypeFilter", "maScanSortSelect"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener("input", renderMarketMaScanTable);
+    el.addEventListener("change", renderMarketMaScanTable);
+  }
+});
+renderMarketMaScanSummary();
+renderMarketMaScanTable();
+
 // Render LHB Table
 function seatRoleBadge(role, tag) {
   const txt = tag || role;
@@ -1790,6 +1961,8 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
             for cl in report.theme_clusters
         ],
         "ths_snapshot": report.ths_snapshot,
+        "market_ma_scan_meta": report.market_ma_scan_meta,
+        "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
         "industry_counts": report.industry_counts,
         "pattern_counts": report.pattern_counts,
         "session_counts": report.session_counts,
@@ -1823,6 +1996,7 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
         zt_main_net_str=format_yuan(report.sentiment.zt_main_net_total),
         zt_super_net_str=format_yuan(report.sentiment.zt_super_net_total),
         cctv_date=report.cctv_date,
+        market_ma_count=len(report.market_ma_align_stocks),
         payload_json=payload_json,
     )
     out.write_text(html, encoding="utf-8")

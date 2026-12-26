@@ -110,6 +110,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="跳过同花顺免Key板块资金流、概念驱动与领涨股交叉验证",
     )
     parser.add_argument(
+        "--no-market-ma-scan",
+        action="store_true",
+        help="跳过全市场 5000+ 只非 ST A股的四线合一/三线合一扫描（极速模式）",
+    )
+    parser.add_argument(
         "--lhb-extra-limit",
         type=int,
         default=20,
@@ -379,6 +384,18 @@ def main(argv: list[str] | None = None) -> int:
                 + (f"｜异常: {'; '.join(f_errs[:2])}" if f_errs else "")
             )
 
+    # Full-market A-share 四线合一 / 三线合一 scanner (~5,300 non-ST stocks, ~45s first run, cached)
+    market_ma_scan_raw: dict = {}
+    if not args.no_market_ma_scan:
+        print("    正在扫描全市场非 ST A股（5000+只）的四线合一 / 三线合一形态（已开启缓存）...")
+        market_ma_scan_raw = fetcher.fetch_market_ma_scan(date_yyyymmdd, scan_workers=16)
+        sc = market_ma_scan_raw.get("stage_counts") or {}
+        print(
+            f"    全市场均线合一扫描完成：扫描 {market_ma_scan_raw.get('scanned_count', 0)} 只｜"
+            f"四线突破 {sc.get('四线合一·刚突破', 0)} / 四线粘合 {sc.get('四线合一·紧密粘合', 0)} / "
+            f"三线突破 {sc.get('三线合一·刚突破', 0)} / 三线粘合 {sc.get('三线合一·紧密粘合', 0)} 只"
+        )
+
     report = build_daily_report(
         date_yyyymmdd=date_yyyymmdd,
         zt_df=zt_df,
@@ -402,6 +419,7 @@ def main(argv: list[str] | None = None) -> int:
         benchmark_series=benchmark_series,
         ths_sector_raw=ths_sector_raw,
         fuyao_raw=fuyao_raw,
+        market_ma_scan_raw=market_ma_scan_raw,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -424,6 +442,8 @@ def main(argv: list[str] | None = None) -> int:
             "policy_items": [p.to_dict() for p in report.policy_items],
             "policy_signals": [ps.to_dict() for ps in report.policy_signals],
             "ths_snapshot": report.ths_snapshot,
+            "market_ma_scan_meta": report.market_ma_scan_meta,
+            "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
         }
         json_path.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         extra_paths.append(json_path)
@@ -537,6 +557,28 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"  - [{st.ma_align_stage}] {st.name}({st.code}) {st.zt_stats_label} "
                     f"| 当前离散{cur_sp:.1f}% / 突破前最紧{pre_sp:.1f}% / 近10日粘合{tdays}天 / 量比{st.vol_ratio_5d:.1f}x"
+                )
+        if report.market_ma_scan_meta.get("enabled") and report.market_ma_align_stocks:
+            meta = report.market_ma_scan_meta
+            sc = meta.get("stage_counts") or {}
+            print(
+                f"\n🌐 全市场四线合一 / 三线合一精选（扫描 {meta.get('scanned_count', 0)} 只非 ST A股｜"
+                f"四线突破 {sc.get('四线合一·刚突破', 0)} / 四线粘合 {sc.get('四线合一·紧密粘合', 0)} / "
+                f"三线突破 {sc.get('三线合一·刚突破', 0)} / 三线粘合 {sc.get('三线合一·紧密粘合', 0)} 只）:"
+            )
+            non_zt_4b = [x for x in report.market_ma_align_stocks if x.ma_align_stage == "四线合一·刚突破" and not x.is_zt_today]
+            non_zt_4t = [x for x in report.market_ma_align_stocks if x.ma_align_stage == "四线合一·紧密粘合" and not x.is_zt_today]
+            for x in non_zt_4b[:6]:
+                hot_s = f" 🔥热#{x.fuyao_hot_rank}" if x.fuyao_hot_rank > 0 else ""
+                print(
+                    f"  - [四线突破·非涨停] {x.name}({x.code}){hot_s} {x.pct_chg:+.2f}% "
+                    f"| 离散{x.ma4_spread_pct:.1f}% / 前最紧{x.pre_min_spread_pct:.1f}% / 粘合{x.tight_days_10d}天 / 量比{x.vol_ratio_5d:.1f}x / 额{format_yuan(x.turnover_amount)}"
+                )
+            for x in non_zt_4t[:4]:
+                hot_s = f" 🔥热#{x.fuyao_hot_rank}" if x.fuyao_hot_rank > 0 else ""
+                print(
+                    f"  - [四线粘合·潜伏] {x.name}({x.code}){hot_s} {x.pct_chg:+.2f}% "
+                    f"| 离散{x.ma4_spread_pct:.1f}% / 粘合{x.tight_days_10d}天 / 量比{x.vol_ratio_5d:.1f}x / 额{format_yuan(x.turnover_amount)}"
                 )
         red_alerts = [st for st in report.zt_stocks if st.reduce_warning]
         if red_alerts:

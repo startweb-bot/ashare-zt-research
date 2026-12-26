@@ -783,5 +783,95 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         [6, 10, 12, 11, 14, 10, 11, 11, 11, 12, 16, 44, 16, 11, 11, 12, 10, 42, 14, 13, 13, 9, 13, 13, 12, 12, 12, 10, 8, 22, 42],
     )
 
+    # ------------------------------------------------------------------
+    # Sheet 11: 全市场四线与三线合一 (All non-ST A-shares, not limited to ZT)
+    # ------------------------------------------------------------------
+    ws_ma = wb.create_sheet("全市场四线与三线合一")
+    ma_headers = [
+        "序号",
+        "形态质量分",
+        "均线合一形态",
+        "代码",
+        "名称",
+        "板块",
+        "今日涨停",
+        "同花顺热榜",
+        "收盘价",
+        "涨跌幅(%)",
+        "一阳穿线",
+        "三线离散(%)",
+        "四线离散(%)",
+        "突破前最紧(%)",
+        "近10日粘合天数",
+        "5日量比",
+        "成交额(亿)",
+        "换手率(%)",
+        "流通市值(亿)",
+        "MA5",
+        "MA10",
+        "MA20",
+        "MA60",
+        "形态测算说明",
+    ]
+    ws_ma.append(ma_headers)
+    _style_header_row(ws_ma, 1, len(ma_headers))
+    for i, m in enumerate(report.market_ma_align_stocks, start=1):
+        ws_ma.append(
+            [
+                i,
+                m.quality_score,
+                m.ma_align_stage,
+                m.code,
+                m.name,
+                m.board_type,
+                "是" if m.is_zt_today else "否",
+                f"#{m.fuyao_hot_rank}" if m.fuyao_hot_rank > 0 else "",
+                m.close_price,
+                m.pct_chg,
+                "是" if m.pierce_lines else "",
+                m.ma3_spread_pct if m.ma3_spread_pct < 500 else "",
+                m.ma4_spread_pct if m.ma4_spread_pct < 500 else "",
+                m.pre_min_spread_pct if m.pre_min_spread_pct < 500 else "",
+                m.tight_days_10d,
+                m.vol_ratio_5d,
+                round(m.turnover_amount / 1e8, 2),
+                m.turnover_rate if m.turnover_rate > 0 else "",
+                round(m.circulating_mv / 1e8, 1) if m.circulating_mv > 0 else "",
+                m.ma5,
+                m.ma10,
+                m.ma20,
+                m.ma60 if m.ma60 > 0 else "",
+                m.ma_align_note,
+            ]
+        )
+        r_i = i + 1
+        ws_ma.row_dimensions[r_i].height = 28
+        for c_i in range(1, len(ma_headers) + 1):
+            cell = ws_ma.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i == 24 else "center",
+                vertical="center",
+                wrap_text=(c_i == 24),
+            )
+        if m.ma_align_stage == "四线合一·刚突破":
+            ws_ma.cell(row=r_i, column=3).font = RED_FONT
+            ws_ma.cell(row=r_i, column=3).fill = RED_BG
+        elif m.ma_align_stage == "四线合一·紧密粘合":
+            ws_ma.cell(row=r_i, column=3).font = AMBER_FONT
+            ws_ma.cell(row=r_i, column=3).fill = AMBER_BG
+        if m.is_zt_today:
+            ws_ma.cell(row=r_i, column=7).font = RED_FONT
+            ws_ma.cell(row=r_i, column=7).fill = RED_BG
+        ws_ma.cell(row=r_i, column=10).font = RED_FONT if m.pct_chg >= 0 else GREEN_FONT
+
+    ws_ma.freeze_panes = "F2"
+    ws_ma.auto_filter.ref = f"A1:{get_column_letter(len(ma_headers))}{len(report.market_ma_align_stocks) + 1}"
+    _apply_table_widths(
+        ws_ma,
+        [6, 11, 16, 10, 12, 10, 9, 11, 10, 11, 9, 11, 11, 12, 13, 10, 11, 10, 12, 9, 9, 9, 9, 48],
+    )
+
     wb.save(out)
     return out

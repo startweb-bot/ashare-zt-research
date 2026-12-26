@@ -15,7 +15,7 @@ import akshare as ak
 import pandas as pd
 import requests
 
-from .ma_align import evaluate_ma_alignment
+from .ma_align import evaluate_ma_alignment, evaluate_market_ma_candidate
 from .models import IntradayBar
 
 CST = timezone(timedelta(hours=8))
@@ -1163,7 +1163,10 @@ class AShareFetcher:
             return cached
 
         sym = f"{code_to_market(c).lower()}{c}"
-        url = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+        urls = (
+            "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get",
+            "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+        )
         empty: dict[str, Any] = {
             "code": c,
             "ma_status": "",
@@ -1179,7 +1182,7 @@ class AShareFetcher:
                 if self.request_delay > 0:
                     time.sleep(min(self.request_delay, 0.08))
                 r = self._session.get(
-                    url,
+                    urls[attempt % len(urls)],
                     params={"param": f"{sym},day,,,265,qfq"},
                     timeout=self.timeout,
                 )
@@ -1254,6 +1257,260 @@ class AShareFetcher:
                 except Exception:
                     k_map[c] = {"code": c}
         return k_map
+
+    # ------------------------------------------------------------------
+    # 2.5 Full-Market A-Share 四线合一 / 三线合一 Scanner (Tencent qfq + qt)
+    # ------------------------------------------------------------------
+    def fetch_all_a_stock_list(self, date_yyyymmdd: str) -> list[dict[str, str]]:
+        """Fetch all non-ST A-share stock codes & names (cached per month/day)."""
+        month_cache = self.cache_dir / f"all_a_stocks_{date_yyyymmdd[:6]}.json"
+        cached = self._read_json_cache(month_cache)
+        if cached is not None and isinstance(cached, list) and len(cached) > 3000:
+            return cached
+
+        stocks: list[dict[str, str]] = []
+        try:
+            df = ak.stock_info_a_code_name()
+            if df is not None and not df.empty:
+                for _, row in df.iterrows():
+                    code = str(row.get("code", "")).zfill(6)
+                    name = str(row.get("name", "")).strip()
+                    if not code or not name:
+                        continue
+                    up_nm = name.upper()
+                    if "ST" in up_nm or "退" in name:
+                        continue
+                    stocks.append({"code": code, "name": name})
+        except Exception as exc:
+            print(f"[warn] 拉取全市场 A 股列表失败: {exc}")
+
+        if len(stocks) > 3000:
+            self._write_json_cache(month_cache, stocks)
+        return stocks
+
+    def fetch_tencent_batch_quotes(self, codes: list[str]) -> dict[str, dict[str, float]]:
+        """Fetch latest turnover_amount, turnover_rate & circulating_mv via qt.gtimg.cn in batches of 80."""
+        out: dict[str, dict[str, float]] = {}
+        uniq = list(dict.fromkeys(str(c).zfill(6) for c in codes))
+        if not uniq:
+            return out
+        for i in range(0, len(uniq), 80):
+            batch = uniq[i : i + 80]
+            syms = [f"{code_to_market(c).lower()}{c}" for c in batch]
+            try:
+                r = self._session.get("https://qt.gtimg.cn/q=" + ",".join(syms), timeout=self.timeout)
+                r.raise_for_status()
+                for line in r.text.strip().splitlines():
+                    if "~" not in line:
+                        continue
+                    parts = line.split("~")
+                    if len(parts) < 46:
+                        continue
+                    c = str(parts[2]).zfill(6)
+                    try:
+                        amt = float(parts[37] or 0.0) * 1e4  # 万元 -> 元
+                    except Exception:
+                        amt = 0.0
+                    try:
+                        turn = float(parts[38] or 0.0)
+                    except Exception:
+                        turn = 0.0
+                    try:
+                        circ_mv = float(parts[44] or 0.0) * 1e8  # 亿元 -> 元
+                    except Exception:
+                        circ_mv = 0.0
+                    out[c] = {
+                        "turnover_amount": round(amt, 2),
+                        "turnover_rate": round(turn, 2),
+                        "circulating_mv": round(circ_mv, 2),
+                    }
+            except Exception:
+                continue
+        return out
+
+    def fetch_market_ma_scan(
+        self,
+        date_yyyymmdd: str,
+        scan_workers: int = 6,
+    ) -> dict[str, Any]:
+        """Two-stage full-market A-share 四线合一 / 三线合一 scanner (~5,300 non-ST stocks in ~20s).
+
+        Stage 1 (0.8s): Batch-fetch live quotes for ALL 5,300+ non-ST A-shares via qt.gtimg.cn (80/req)
+                        to filter active breakout & tight-coil candidates without wasting K-line calls.
+        Stage 2 (~20s): Fetch 75-day forward-adjusted K-lines via proxy.finance.qq.com (gentle concurrency)
+                        and run exact MA5/10/20/60 & MA5/10/20 evaluation.
+        """
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "market_ma_scan.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict) and cached.get("scanned_count", 0) > 0 and cached.get("items"):
+            return cached
+
+        # Date-safety guard: Stage 1 uses live qt.gtimg.cn snapshot, so run only for latest closed trading day
+        try:
+            latest_closed = self.resolve_trade_date(None, require_closed=True)
+            if date_yyyymmdd != latest_closed:
+                return {
+                    "enabled": False,
+                    "skipped_historical": True,
+                    "scanned_count": 0,
+                    "total_hits": 0,
+                    "stage_counts": {},
+                    "items": [],
+                }
+        except Exception:
+            pass
+
+        all_stocks = self.fetch_all_a_stock_list(date_yyyymmdd)
+        if not all_stocks:
+            return {"enabled": False, "scanned_count": 0, "total_hits": 0, "stage_counts": {}, "items": []}
+
+        # Stage 1: Full-market live snapshot via qt.gtimg.cn (~0.8s for all 5,300+ non-ST stocks)
+        batches = [all_stocks[i : i + 80] for i in range(0, len(all_stocks), 80)]
+        quote_map: dict[str, dict[str, Any]] = {}
+
+        def _fetch_qt_batch(batch: list[dict[str, str]]) -> list[dict[str, Any]]:
+            syms = [f"{code_to_market(x['code']).lower()}{x['code']}" for x in batch]
+            rows_out: list[dict[str, Any]] = []
+            try:
+                r = self._session.get("https://qt.gtimg.cn/q=" + ",".join(syms), timeout=self.timeout)
+                r.raise_for_status()
+                for line in r.text.strip().splitlines():
+                    if "~" not in line:
+                        continue
+                    p = line.split("~")
+                    if len(p) < 50:
+                        continue
+                    c = str(p[2]).zfill(6)
+                    nm = str(p[1]).strip()
+                    if "ST" in nm.upper() or "退" in nm:
+                        continue
+                    try:
+                        pct = float(p[32] or 0.0)
+                        amt = float(p[37] or 0.0) * 1e4  # 万元 -> 元
+                        turn = float(p[38] or 0.0)
+                        circ_mv = float(p[44] or 0.0) * 1e8  # 亿元 -> 元
+                        vr = float(p[49] or 0.0)
+                    except Exception:
+                        continue
+                    if amt <= 0:
+                        continue
+                    rows_out.append(
+                        {
+                            "code": c,
+                            "name": nm,
+                            "pct_chg": pct,
+                            "turnover_amount": round(amt, 2),
+                            "turnover_rate": round(turn, 2),
+                            "circulating_mv": round(circ_mv, 2),
+                            "vr_qt": vr,
+                        }
+                    )
+            except Exception:
+                pass
+            return rows_out
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for res_list in pool.map(_fetch_qt_batch, batches):
+                for rec in res_list:
+                    quote_map[rec["code"]] = rec
+
+        # Pre-filter to stocks that can mathematically satisfy breakout (>=2%, >=5000万) or tight coil (-1.5%~2%, >=1亿)
+        candidates: list[dict[str, Any]] = []
+        for q in quote_map.values():
+            pct = q["pct_chg"]
+            amt = q["turnover_amount"]
+            vr = q["vr_qt"]
+            if pct >= 2.0 and amt >= 5.0e7 and (vr >= 1.05 or pct >= 9.5):
+                candidates.append(q)
+            elif -1.5 <= pct < 2.0 and amt >= 1.0e8:
+                candidates.append(q)
+
+        # Cap Stage 2 at top 900 most active candidates (prioritize breakout gainers & high-turnover coils)
+        candidates.sort(key=lambda x: (0 if x["pct_chg"] >= 2.0 else 1, -x["turnover_amount"]))
+        candidates = candidates[:900]
+
+        # Stage 2: Fetch 75-day qfq K-lines via proxy.finance.qq.com (gentle concurrency, zero rate limit)
+        date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+        kline_url = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get"
+
+        scan_sess = requests.Session()
+        scan_sess.headers.update(DEFAULT_HEADERS)
+        adapter = requests.adapters.HTTPAdapter(pool_connections=12, pool_maxsize=12)
+        scan_sess.mount("https://", adapter)
+
+        def _scan_one(item: dict[str, Any]) -> dict[str, Any] | None:
+            c = item["code"]
+            sym = f"{code_to_market(c).lower()}{c}"
+            for attempt in range(2):
+                try:
+                    time.sleep(0.03)
+                    r = scan_sess.get(kline_url, params={"param": f"{sym},day,,,75,qfq"}, timeout=10)
+                    if r.status_code != 200 or not r.content:
+                        if attempt == 0:
+                            time.sleep(0.3)
+                            continue
+                        return None
+                    d_obj = (r.json().get("data") or {}).get(sym) or {}
+                    raw = d_obj.get("qfqday") or d_obj.get("day") or []
+                    rows = [row for row in raw if len(row) >= 6 and str(row[0])[:10] <= date_dash]
+                    cand = evaluate_market_ma_candidate(rows, date_dash)
+                    if cand is None:
+                        return None
+                    cand["code"] = c
+                    cand["name"] = item["name"]
+                    cand["turnover_amount"] = item["turnover_amount"]
+                    cand["turnover_rate"] = item["turnover_rate"]
+                    cand["circulating_mv"] = item["circulating_mv"]
+                    return cand
+                except Exception:
+                    if attempt == 0:
+                        time.sleep(0.3)
+                        continue
+                    return None
+            return None
+
+        hits: list[dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=max(4, min(scan_workers, 8))) as pool:
+            for res in pool.map(_scan_one, candidates):
+                if res is not None:
+                    hits.append(res)
+        scan_sess.close()
+
+        stage_counts: dict[str, int] = {
+            "四线合一·刚突破": 0,
+            "四线合一·紧密粘合": 0,
+            "三线合一·刚突破": 0,
+            "三线合一·紧密粘合": 0,
+        }
+        by_stage: dict[str, list[dict[str, Any]]] = {k: [] for k in stage_counts}
+        for h in hits:
+            st = h["ma_align_stage"]
+            if st in stage_counts:
+                stage_counts[st] += 1
+                by_stage[st].append(h)
+
+        caps = {
+            "四线合一·刚突破": 60,
+            "四线合一·紧密粘合": 40,
+            "三线合一·刚突破": 60,
+            "三线合一·紧密粘合": 40,
+        }
+        selected: list[dict[str, Any]] = []
+        for st, limit in caps.items():
+            grp = sorted(by_stage[st], key=lambda x: (-x["quality_score"], -x["pct_chg"], -x["turnover_amount"]))
+            selected.extend(grp[:limit])
+
+        payload = {
+            "enabled": True,
+            "scanned_count": len(quote_map) or len(all_stocks),
+            "kline_checked_count": len(candidates),
+            "total_hits": len(hits),
+            "stage_counts": stage_counts,
+            "items": selected,
+        }
+        if hits:
+            self._write_json_cache(cache_path, payload)
+        return payload
 
     # ------------------------------------------------------------------
     # 3. Margin Financing (两融明细: Single bulk fetch from Eastmoney datacenter)

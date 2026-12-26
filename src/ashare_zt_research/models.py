@@ -426,6 +426,39 @@ class MarketSentiment:
 
 
 @dataclass
+class MarketMAAlignStock:
+    """Full-market A-share 四线合一 / 三线合一 candidate (not restricted to limit-up stocks)."""
+
+    code: str
+    name: str
+    market: str
+    board_type: str
+    close_price: float
+    pct_chg: float
+    turnover_amount: float  # 成交额 (元)
+    turnover_rate: float  # 换手率 (%)
+    circulating_mv: float  # 流通市值 (元)
+    is_zt_today: bool
+    fuyao_hot_rank: int
+    ma_align_stage: str  # 四线合一·刚突破 / 四线合一·紧密粘合 / 三线合一·刚突破 / 三线合一·紧密粘合
+    ma5: float
+    ma10: float
+    ma20: float
+    ma60: float
+    ma3_spread_pct: float
+    ma4_spread_pct: float
+    pre_min_spread_pct: float
+    tight_days_10d: int
+    vol_ratio_5d: float
+    pierce_lines: bool
+    quality_score: float
+    ma_align_note: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class DailyResearchReport:
     """Complete daily research output."""
 
@@ -447,3 +480,5 @@ class DailyResearchReport:
     session_counts: list[tuple[str, int]]
     ladder: dict[str, list[StockZTDetail]]
     ths_snapshot: dict[str, Any] = field(default_factory=dict)
+    market_ma_align_stocks: list[MarketMAAlignStock] = field(default_factory=list)
+    market_ma_scan_meta: dict[str, Any] = field(default_factory=dict)

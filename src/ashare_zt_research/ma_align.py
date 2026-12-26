@@ -195,3 +195,113 @@ def evaluate_ma_alignment(rows: list[list[Any]]) -> dict[str, Any]:
         "ma_align_stage": stage,
         "ma_align_note": note,
     }
+
+
+def evaluate_market_ma_candidate(
+    rows: list[list[Any]],
+    target_date_dash: str,
+) -> dict[str, Any] | None:
+    """Evaluate a single A-share stock for full-market 四线合一 / 三线合一 screening.
+
+    Applies stricter non-ZT liquidity, bullish-breakout, and tight-coil quality filters
+    so full-market output stays high-signal across 5,000+ stocks.
+    Returns None if the stock does not pass full-market quality filters.
+    """
+    n = len(rows)
+    if n < 21:
+        return None
+    last_date = str(rows[-1][0])[:10]
+    if last_date != target_date_dash:
+        return None  # Suspended or stale on target trading day
+
+    cur_open = float(rows[-1][1])
+    cur_close = float(rows[-1][2])
+    prev_close = float(rows[-2][2])
+    cur_vol = float(rows[-1][5]) if len(rows[-1]) > 5 and rows[-1][5] not in ("", None) else 0.0
+    if cur_close <= 0 or prev_close <= 0:
+        return None
+
+    pct_chg = round((cur_close - prev_close) / prev_close * 100.0, 2)
+    est_amount = round(cur_close * cur_vol * 100.0, 2)
+
+    res = evaluate_ma_alignment(rows)
+    stage = res["ma_align_stage"]
+    if stage == "未粘合":
+        return None
+
+    vr = float(res["vol_ratio_5d"])
+    is_4 = stage.startswith("四线")
+    is_breakout = stage.endswith("刚突破")
+    cur_sp = float(res["ma4_spread_pct"] if is_4 else res["ma3_spread_pct"])
+    pre_sp = float(res["ma4_pre_min_spread_pct"] if is_4 else res["ma3_pre_min_spread_pct"])
+    tdays = int(res["ma4_tight_days_10d"] if is_4 else res["ma3_tight_days_10d"])
+    pierce = bool(res["pierce_4_lines"] if is_4 else res["pierce_3_lines"])
+
+    # Quality gates across full market (filter out illiquid zombies & weak/bearish drift)
+    if is_breakout:
+        # Must be genuine bullish breakout: >= +2.0%, bullish body (or一字涨停), vol >= 1.2x, turnover >= 5000万
+        if pct_chg < 2.0:
+            return None
+        if cur_close < cur_open and pct_chg < 9.5:
+            return None
+        if vr < 1.2 and pct_chg < 9.5:
+            return None
+        if est_amount < 5.0e7:
+            return None
+    else:
+        # Tight convergence (潜伏蓄势): stricter dispersion & price holding inside/above MA knot
+        if is_4:
+            if cur_sp > 2.5 or est_amount < 8.0e7 or pct_chg < -1.5:
+                return None
+            ma_floor = min(res["ma5"], res["ma10"], res["ma20"], res["ma60"])
+        else:
+            if cur_sp > 1.8 or est_amount < 1.0e8 or pct_chg < -1.5:
+                return None
+            ma_floor = min(res["ma5"], res["ma10"], res["ma20"])
+        if cur_close < ma_floor * 0.99:
+            return None
+
+    # Compute morphology quality score (0-100) for ranking
+    base_map = {
+        "四线合一·刚突破": 54.0,
+        "四线合一·紧密粘合": 44.0,
+        "三线合一·刚突破": 42.0,
+        "三线合一·紧密粘合": 32.0,
+    }
+    q = base_map.get(stage, 30.0)
+    best_sp = min(cur_sp, pre_sp)
+    q += max(0.0, 18.0 - best_sp * 4.5)  # tighter -> higher score (up to +18)
+    q += min(tdays, 10) * 1.2  # persistence (up to +12)
+    if vr >= 2.5:
+        q += 10.0
+    elif vr >= 1.8:
+        q += 7.0
+    elif vr >= 1.3:
+        q += 4.0
+    if pierce:
+        q += 5.0
+    if pct_chg >= 9.5:
+        q += 5.0
+    elif pct_chg >= 5.0:
+        q += 3.0
+    elif pct_chg >= 2.0:
+        q += 1.0
+
+    return {
+        "close_price": round(cur_close, 2),
+        "pct_chg": pct_chg,
+        "est_amount": est_amount,
+        "ma_align_stage": stage,
+        "ma5": res["ma5"],
+        "ma10": res["ma10"],
+        "ma20": res["ma20"],
+        "ma60": res["ma60"],
+        "ma3_spread_pct": res["ma3_spread_pct"],
+        "ma4_spread_pct": res["ma4_spread_pct"],
+        "pre_min_spread_pct": pre_sp,
+        "tight_days_10d": tdays,
+        "vol_ratio_5d": vr,
+        "pierce_lines": pierce,
+        "quality_score": round(min(100.0, q), 1),
+        "ma_align_note": res["ma_align_note"],
+    }
