@@ -351,8 +351,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div id="ladderBox"></div>
     </div>
 
+    <div class="panel" id="thsCrossPanel">
+      <div class="panel-title">🔄 同花顺 × 东财双源交叉验证（免 Key 公共源）<small id="thsCrossMeta">对比同花顺 387 个概念板块资金净流入与官方领涨股，印证涨停主线真伪</small></div>
+      <div class="grid-2" style="margin-bottom:0;" id="thsCrossGrid"></div>
+    </div>
+
     <div class="panel">
-      <div class="panel-title">核心题材主线归类 <small>按精准概念加权聚类，共 {{ theme_count }} 组</small></div>
+      <div class="panel-title">核心题材主线归类 <small>按精准概念加权聚类，共 {{ theme_count }} 组（含同花顺板块资金与领涨印证）</small></div>
       <div class="theme-grid" id="themeGrid"></div>
     </div>
 
@@ -444,6 +449,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <option value="部委政策库">部委政策库</option>
           <option value="财联社电报">财联社电报</option>
           <option value="东财要闻">东财要闻</option>
+          <option value="同花顺快讯">同花顺快讯</option>
         </select>
         <select id="policySectorFilter"><option value="">全部映射板块</option></select>
         <span id="policyFilterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
@@ -850,6 +856,66 @@ ladderBox.innerHTML = Object.entries(REPORT_DATA.ladder).map(([bucket, codes]) =
   </div>`;
 }).join("");
 
+// Render Tonghuashun × Eastmoney Cross-Validation Panel
+function thsVerdictPill(v) {
+  if (!v) return "";
+  if (v === "双源强共振" || v === "同花顺领涨+净入") return `<span class="pill pill-up">${esc(v)}</span>`;
+  if (v === "同花顺领涨印证" || v === "同花顺板块领涨股" || v === "板块资金净入" || v === "双源资金共振") return `<span class="pill pill-blue">${esc(v)}</span>`;
+  if (v.includes("分歧") || v.includes("流出")) return `<span class="pill pill-amber">${esc(v)}</span>`;
+  return `<span class="pill pill-gray">${esc(v)}</span>`;
+}
+
+function renderThsCrossPanel() {
+  const panel = document.getElementById("thsCrossPanel");
+  const grid = document.getElementById("thsCrossGrid");
+  const snap = REPORT_DATA.ths_snapshot || {};
+  if (!snap.enabled) {
+    if (panel) panel.classList.add("hidden");
+    return;
+  }
+  const meta = document.getElementById("thsCrossMeta");
+  if (meta) {
+    meta.textContent = `同花顺 ${snap.concept_count || 0} 概念 / ${snap.industry_count || 0} 行业实时快照 ｜ 今日涨停股获同花顺官方「领涨股」印证 ${snap.led_zt_count || 0} 只`;
+  }
+  const byName = {};
+  REPORT_DATA.zt_stocks.forEach(s => { byName[s.name.replace(/Ａ/g, "A").trim()] = s; });
+
+  const inflowRows = (snap.top_inflow_concepts || []).map(b => {
+    const ztHit = byName[(b.leader || "").replace(/Ａ/g, "A").trim()];
+    const leaderHtml = ztHit
+      ? `<span class="pill pill-up" style="cursor:pointer;" onclick="openStockModal('${ztHit.code}')">${esc(b.leader)} (涨停)</span>`
+      : `<span>${esc(b.leader || '-')}</span>`;
+    return `<tr style="cursor:default;">
+      <td style="font-weight:600;">${esc(b.name)}</td>
+      <td class="num ${b.net_yi >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${b.net_yi >= 0 ? '+' : ''}${Number(b.net_yi).toFixed(1)}亿</td>
+      <td class="num ${b.pct_chg >= 0 ? 'c-up' : 'c-down'}">${fmtPct(b.pct_chg)}</td>
+      <td class="center">${leaderHtml}</td>
+    </tr>`;
+  }).join("");
+
+  const ledStocks = REPORT_DATA.zt_stocks.filter(s => (s.ths_led_boards || []).length > 0);
+  const ledChips = ledStocks.map(s => `
+    <div class="stock-chip" onclick="openStockModal('${s.code}')">
+      <span class="nm">${esc(s.name)}</span>
+      <span class="pill pill-up" style="font-size:10.5px;">${esc(s.ths_led_boards[0])}${s.ths_led_boards.length > 1 ? ' +' + (s.ths_led_boards.length - 1) : ''}</span>
+      <span class="meta">${esc(s.zt_stats_label)}${s.ths_board_net_yi !== null && s.ths_board_net_yi !== undefined ? ' · 板块净额' + (s.ths_board_net_yi >= 0 ? '+' : '') + Number(s.ths_board_net_yi).toFixed(1) + '亿' : ''}</span>
+    </div>
+  `).join("");
+
+  grid.innerHTML = `
+    <div class="theme-card">
+      <div class="theme-head"><div class="theme-name">同花顺概念资金净流入 Top 8</div><span class="pill pill-blue">亿元</span></div>
+      <div class="table-wrap"><table style="font-size:12px;"><thead><tr><th>同花顺概念</th><th class="num">资金净额</th><th class="num">板块涨幅</th><th class="center">官方领涨股</th></tr></thead><tbody>${inflowRows}</tbody></table></div>
+    </div>
+    <div class="theme-card">
+      <div class="theme-head"><div class="theme-name">涨停股 × 同花顺官方「领涨股」印证</div><span class="pill pill-up">${ledStocks.length}只命中</span></div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">以下当日涨停标的在同花顺概念/行业实时榜单中位列全板块第 1 领涨股，具备更强双源情绪辨识度：</div>
+      <div class="chip-list">${ledChips || '<span style="font-size:12px;color:var(--text-muted);">当日暂无直接重合的领涨股</span>'}</div>
+    </div>
+  `;
+}
+renderThsCrossPanel();
+
 // Render Theme Clusters
 const themeGrid = document.getElementById("themeGrid");
 themeGrid.innerHTML = REPORT_DATA.theme_clusters.map(cl => {
@@ -863,6 +929,15 @@ themeGrid.innerHTML = REPORT_DATA.theme_clusters.map(cl => {
       <span class="meta">${esc(s.first_seal_time.slice(0,5))}</span>
     </div>`;
   }).join("");
+  const thsLine = cl.ths_board_name
+    ? `<div style="font-size:11.5px;margin-bottom:8px;padding:4px 8px;border-radius:6px;background:var(--bg);color:var(--text-muted);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        ${thsVerdictPill(cl.ths_cross_verdict)}
+        <span>同花顺[${esc(cl.ths_board_name)}]</span>
+        <span class="${(cl.ths_pct_chg||0) >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(cl.ths_pct_chg||0)}</span>
+        <span class="${(cl.ths_net_inflow||0) >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">净额${(cl.ths_net_inflow||0) >= 0 ? '+' : ''}${Number(cl.ths_net_inflow||0).toFixed(1)}亿</span>
+        ${cl.ths_leader_stock ? `<span>领涨:${esc(cl.ths_leader_stock)}</span>` : ''}
+      </div>`
+    : "";
   return `<div class="theme-card">
     <div class="theme-head">
       <div class="theme-name">${esc(cl.theme)} <span class="pill pill-blue">${cl.count}只</span></div>
@@ -873,6 +948,7 @@ themeGrid.innerHTML = REPORT_DATA.theme_clusters.map(cl => {
       <span>总封单 ${fmtYuan(cl.total_seal_amount)}</span>
       <span>总成交 ${fmtYuan(cl.total_turnover_amount)}</span>
     </div>
+    ${thsLine}
     <div class="chip-list">${chips}</div>
   </div>`;
 }).join("");
@@ -990,7 +1066,7 @@ function renderZtTable() {
   document.getElementById("ztTbody").innerHTML = rows.map(s => `
     <tr onclick="openStockModal('${s.code}')">
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${(s.ths_led_boards && s.ths_led_boards.length) ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="同花顺领涨:' + esc(s.ths_led_boards.join('、')) + '">同花顺领涨</span>' : ''}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
@@ -1503,6 +1579,7 @@ function openStockModal(code) {
     ${tierPill(s.potential_tier)}
     <span class="pill pill-up">潜力分 ${Number(s.potential_score||0).toFixed(0)}</span>
     ${s.ma_align_stage && s.ma_align_stage !== "未粘合" ? maAlignPill(s.ma_align_stage) : ''}
+    ${(s.ths_led_boards && s.ths_led_boards.length) ? `<span class="pill pill-up">同花顺领涨:${esc(s.ths_led_boards[0])}</span>` : ''}
     ${s.anomaly_control_stage && s.anomaly_control_stage !== "安全区间" ? anomalyPill(s.anomaly_control_stage) : ''}
     ${s.on_lhb ? verdictPill(s.lhb_verdict) : ''}
   `;
@@ -1698,9 +1775,16 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
                 "total_turnover_amount": cl.total_turnover_amount,
                 "earliest_seal_time": cl.earliest_seal_time,
                 "codes": [s.code for s in cl.stocks],
+                "ths_board_name": cl.ths_board_name,
+                "ths_pct_chg": cl.ths_pct_chg,
+                "ths_net_inflow": cl.ths_net_inflow,
+                "ths_leader_stock": cl.ths_leader_stock,
+                "ths_driver_event": cl.ths_driver_event,
+                "ths_cross_verdict": cl.ths_cross_verdict,
             }
             for cl in report.theme_clusters
         ],
+        "ths_snapshot": report.ths_snapshot,
         "industry_counts": report.industry_counts,
         "pattern_counts": report.pattern_counts,
         "session_counts": report.session_counts,

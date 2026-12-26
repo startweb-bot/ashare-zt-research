@@ -294,6 +294,13 @@ class StockZTDetail:
     ann_highlights: list[str] = field(default_factory=list)  # 近15日重要公告标题
     reduce_warning: bool = False  # 近期存在减持/立案/监管利空公告
 
+    # Tonghuashun (同花顺) zero-key cross-validation fields
+    ths_led_boards: list[str] = field(default_factory=list)  # 同花顺官方认定领涨股所属板块
+    ths_board_name: str = ""  # 同花顺对应概念/行业板块名
+    ths_board_pct_chg: float | None = None  # 同花顺对应板块当日涨跌幅 (%)
+    ths_board_net_yi: float | None = None  # 同花顺对应板块当日资金净额 (亿元)
+    ths_cross_verdict: str = ""  # 同花顺领涨+净入 / 同花顺板块领涨股 / 双源资金共振 / 板块分歧流出
+
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         return d
@@ -371,6 +378,13 @@ class ThemeCluster:
     total_turnover_amount: float
     earliest_seal_time: str
     stocks: list[StockZTDetail] = field(default_factory=list)
+    # Tonghuashun (同花顺) cross-validation metrics
+    ths_board_name: str = ""
+    ths_pct_chg: float | None = None
+    ths_net_inflow: float | None = None  # 亿元
+    ths_leader_stock: str = ""
+    ths_driver_event: str = ""
+    ths_cross_verdict: str = ""
 
 
 @dataclass
@@ -426,3 +440,4 @@ class DailyResearchReport:
     pattern_counts: list[tuple[str, int]]
     session_counts: list[tuple[str, int]]
     ladder: dict[str, list[StockZTDetail]]
+    ths_snapshot: dict[str, Any] = field(default_factory=dict)

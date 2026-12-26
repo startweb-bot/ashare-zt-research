@@ -216,12 +216,17 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_sum.append(["一、题材主线归类统计"])
     sec_row = ws_sum.max_row
     ws_sum.cell(row=sec_row, column=1).font = SECTION_FONT
-    ws_sum.append(["主归属题材", "涨停家数", "最高连板", "最早首封", "合计封单", "合计成交额", "核心涨停股"])
-    _style_header_row(ws_sum, ws_sum.max_row, 7)
+    ws_sum.append(["主归属题材", "涨停家数", "最高连板", "最早首封", "合计封单", "合计成交额", "同花顺交叉验证", "同花顺板块涨跌/净额", "核心涨停股"])
+    _style_header_row(ws_sum, ws_sum.max_row, 9)
     for cl in report.theme_clusters:
         names = "、".join(
             f"{x.name}({x.zt_stats_label})" if x.consecutive_boards >= 2 else x.name
             for x in cl.stocks
+        )
+        ths_metric = (
+            f"{cl.ths_board_name} ({cl.ths_pct_chg:+.2f}% / {cl.ths_net_inflow:+.1f}亿)"
+            if cl.ths_board_name and cl.ths_pct_chg is not None and cl.ths_net_inflow is not None
+            else ""
         )
         ws_sum.append(
             [
@@ -231,20 +236,28 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 cl.earliest_seal_time,
                 format_yuan(cl.total_seal_amount),
                 format_yuan(cl.total_turnover_amount),
+                cl.ths_cross_verdict,
+                ths_metric,
                 names,
             ]
         )
         r_i = ws_sum.max_row
         ws_sum.row_dimensions[r_i].height = 26
-        for c_i in range(1, 8):
+        for c_i in range(1, 10):
             cell = ws_sum.cell(row=r_i, column=c_i)
             cell.font = BOLD_FONT if c_i == 1 else BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (1, 7) else "center",
+                horizontal="left" if c_i in (1, 8, 9) else "center",
                 vertical="center",
-                wrap_text=(c_i == 7),
+                wrap_text=(c_i in (8, 9)),
             )
+        if cl.ths_cross_verdict == "双源强共振":
+            ws_sum.cell(row=r_i, column=7).font = RED_FONT
+            ws_sum.cell(row=r_i, column=7).fill = RED_BG
+        elif cl.ths_cross_verdict == "板块分歧流出":
+            ws_sum.cell(row=r_i, column=7).font = AMBER_FONT
+            ws_sum.cell(row=r_i, column=7).fill = AMBER_BG
 
     ws_sum.append([])
     ws_sum.append(["二、封板形态与封板时段分布"])
@@ -267,7 +280,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 cell.border = THIN_BORDER
             cell.alignment = Alignment(horizontal="center" if c_i in (2, 3, 6, 7) else "left", vertical="center")
 
-    _apply_table_widths(ws_sum, [24, 14, 14, 12, 24, 14, 52])
+    _apply_table_widths(ws_sum, [24, 14, 14, 12, 24, 14, 18, 28, 52])
 
     # ------------------------------------------------------------------
     # Sheet 3: 炸板股池

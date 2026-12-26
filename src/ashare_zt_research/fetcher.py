@@ -499,9 +499,121 @@ class AShareFetcher:
         except Exception as exc:
             print(f"[warn] 拉取东财全球要闻失败: {exc}")
 
+        # 3. Tonghuashun 7x24 global news flashes (zero-key)
+        try:
+            ths_news_fn = getattr(ak, "stock_news_global_ths", None)
+            if ths_news_fn is not None:
+                df_ths = ths_news_fn()
+                if df_ths is not None and not df_ths.empty:
+                    for _, row in df_ths.iterrows():
+                        dt_raw = str(row.get("发布时间", "")).strip()
+                        d_str = dt_raw[:10]
+                        if d_str and not (start_str <= d_str <= upper_str):
+                            continue
+                        results.append(
+                            {
+                                "title": str(row.get("标题", "")).strip(),
+                                "content": str(row.get("内容", "")).strip(),
+                                "pub_date": dt_raw[:16],
+                                "url": str(row.get("链接", "")).strip(),
+                                "source": "同花顺快讯",
+                            }
+                        )
+        except Exception as exc:
+            print(f"[warn] 拉取同花顺全球快讯失败: {exc}")
+
         if results:
             self._write_json_cache(cache_path, results)
         return results
+
+    def fetch_ths_sector_snapshot(self, date_yyyymmdd: str) -> dict[str, Any]:
+        """Fetch zero-key Tonghuashun concept/industry fund flows & concept driver summary.
+
+        Guarded by date alignment: live `即时` snapshots are only pulled when `date_yyyymmdd`
+        matches the latest closed trading day, preventing future data leakage on old backfills.
+        """
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "ths_sector_snapshot.json"
+        cached = self._read_json_cache(cache_path)
+        if cached is not None and isinstance(cached, dict) and cached.get("concepts"):
+            return cached
+
+        # Date-safety guard: only pull live THS snapshot for the latest closed trading day
+        try:
+            latest_closed = self.resolve_trade_date(None, require_closed=True)
+            if date_yyyymmdd != latest_closed:
+                return {"concepts": [], "industries": [], "drivers": [], "skipped_historical": True}
+        except Exception:
+            pass
+
+        def _parse_num(v: Any) -> float:
+            s = str(v or "").strip().replace("%", "").replace(",", "")
+            if not s or s in ("--", "-", "nan", "None"):
+                return 0.0
+            try:
+                return float(s)
+            except Exception:
+                return 0.0
+
+        concepts: list[dict[str, Any]] = []
+        industries: list[dict[str, Any]] = []
+        drivers: list[dict[str, Any]] = []
+
+        try:
+            df_c = ak.stock_fund_flow_concept_ths(symbol="即时")
+            if df_c is not None and not df_c.empty:
+                for _, row in df_c.iterrows():
+                    concepts.append(
+                        {
+                            "name": str(row.get("行业", "")).strip(),
+                            "pct_chg": _parse_num(row.get("行业-涨跌幅")),
+                            "inflow_yi": _parse_num(row.get("流入资金")),
+                            "outflow_yi": _parse_num(row.get("流出资金")),
+                            "net_yi": _parse_num(row.get("净额")),
+                            "company_count": int(_parse_num(row.get("公司家数"))),
+                            "leader": str(row.get("领涨股", "")).strip(),
+                            "leader_pct": _parse_num(row.get("领涨股-涨跌幅")),
+                        }
+                    )
+        except Exception as exc:
+            print(f"[warn] 拉取同花顺概念资金流失败: {exc}")
+
+        try:
+            df_i = ak.stock_fund_flow_industry_ths(symbol="即时")
+            if df_i is not None and not df_i.empty:
+                for _, row in df_i.iterrows():
+                    industries.append(
+                        {
+                            "name": str(row.get("行业", "")).strip(),
+                            "pct_chg": _parse_num(row.get("行业-涨跌幅")),
+                            "inflow_yi": _parse_num(row.get("流入资金")),
+                            "outflow_yi": _parse_num(row.get("流出资金")),
+                            "net_yi": _parse_num(row.get("净额")),
+                            "company_count": int(_parse_num(row.get("公司家数"))),
+                            "leader": str(row.get("领涨股", "")).strip(),
+                            "leader_pct": _parse_num(row.get("领涨股-涨跌幅")),
+                        }
+                    )
+        except Exception as exc:
+            print(f"[warn] 拉取同花顺行业资金流失败: {exc}")
+
+        try:
+            df_d = ak.stock_board_concept_summary_ths()
+            if df_d is not None and not df_d.empty:
+                for _, row in df_d.iterrows():
+                    drivers.append(
+                        {
+                            "date": str(row.get("日期", "")).strip(),
+                            "name": str(row.get("概念名称", "")).strip(),
+                            "event": str(row.get("驱动事件", "")).strip(),
+                        }
+                    )
+        except Exception as exc:
+            print(f"[warn] 拉取同花顺概念驱动事件失败: {exc}")
+
+        res = {"concepts": concepts, "industries": industries, "drivers": drivers}
+        if concepts or industries:
+            self._write_json_cache(cache_path, res)
+        return res
 
     # ------------------------------------------------------------------
     # Individual Stock Capital Flow (Sina MoneyFlow: 特大单/大单/中单/小单 + 5日累计)

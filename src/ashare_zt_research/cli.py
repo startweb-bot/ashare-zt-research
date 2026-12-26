@@ -105,6 +105,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="跳过大盘指数、260日趋势突破、两融净买与财务公告排雷拉取",
     )
     parser.add_argument(
+        "--no-ths",
+        action="store_true",
+        help="跳过同花顺免Key板块资金流、概念驱动与领涨股交叉验证",
+    )
+    parser.add_argument(
         "--lhb-extra-limit",
         type=int,
         default=20,
@@ -350,6 +355,19 @@ def main(argv: list[str] | None = None) -> int:
             f"政府网/部委 {len(gov_rows)} 条｜财经电报 {len(flash_rows)} 条"
         )
 
+    # Tonghuashun (同花顺) zero-key sector fund flow & concept driver cross-validation
+    ths_sector_raw: dict = {}
+    if not args.no_ths:
+        print("    正在拉取同花顺免Key概念/行业资金流向与官方领涨股（交叉验证）...")
+        ths_sector_raw = fetcher.fetch_ths_sector_snapshot(date_yyyymmdd)
+        if ths_sector_raw.get("skipped_historical"):
+            print("    同花顺实时板块快照仅适用于最新收盘交易日，历史补跑自动跳过防未来数据污染。")
+        else:
+            print(
+                f"    同花顺交叉源补全完成：概念板块 {len(ths_sector_raw.get('concepts') or [])} 个｜"
+                f"行业板块 {len(ths_sector_raw.get('industries') or [])} 个｜驱动事件 {len(ths_sector_raw.get('drivers') or [])} 条"
+            )
+
     report = build_daily_report(
         date_yyyymmdd=date_yyyymmdd,
         zt_df=zt_df,
@@ -371,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         margin_map=margin_map,
         finance_ann_map=finance_ann_map,
         benchmark_series=benchmark_series,
+        ths_sector_raw=ths_sector_raw,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -392,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
             "lhb_stocks": [x.to_dict() for x in report.lhb_stocks],
             "policy_items": [p.to_dict() for p in report.policy_items],
             "policy_signals": [ps.to_dict() for ps in report.policy_signals],
+            "ths_snapshot": report.ths_snapshot,
         }
         json_path.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2), encoding="utf-8")
         extra_paths.append(json_path)
@@ -511,6 +531,24 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\n🚨 减持/监管公告排雷预警（共 {len(red_alerts)} 只）:")
             for st in red_alerts:
                 print(f"  - {st.name}({st.code}) {st.zt_stats_label}: {'、'.join(st.ann_tags)}")
+
+    if report.ths_snapshot.get("enabled"):
+        ths_snap = report.ths_snapshot
+        led_zts = [st for st in report.zt_stocks if st.ths_led_boards]
+        print(
+            f"\n🔄 同花顺 × 东财双源交叉验证（同花顺 {ths_snap.get('concept_count', 0)} 概念 / "
+            f"{ths_snap.get('industry_count', 0)} 行业｜涨停股获同花顺官方领涨印证 {len(led_zts)} 只）:"
+        )
+        for st in led_zts[:6]:
+            b_net = f" 板块净额{st.ths_board_net_yi:+.1f}亿" if st.ths_board_net_yi is not None else ""
+            print(
+                f"  - [同花顺领涨股] {st.name}({st.code}) {st.zt_stats_label} "
+                f"→ 领涨板块: {'、'.join(st.ths_led_boards[:3])}{b_net}"
+            )
+        top_inflow = ths_snap.get("top_inflow_concepts") or []
+        if top_inflow:
+            top_txt = "、".join(f"{x['name']}({x['net_yi']:+.1f}亿/{x['pct_chg']:+.1f}%)" for x in top_inflow[:4])
+            print(f"  - 同花顺概念资金净流入 Top4: {top_txt}")
 
     if report.policy_signals:
         print(f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条）:")

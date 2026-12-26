@@ -27,6 +27,7 @@ from .models import (
 )
 from .policy import build_policy_radar
 from .scoring import score_potential_stocks
+from .ths import apply_ths_cross_validation
 
 # Tags that are structural/index/regional noise rather than actionable themes
 EXCLUDE_CONCEPT_TAGS = {
@@ -432,6 +433,7 @@ def build_daily_report(
     margin_map: dict[str, dict[str, Any]] | None = None,
     finance_ann_map: dict[str, dict[str, Any]] | None = None,
     benchmark_series: dict[str, dict[str, float]] | None = None,
+    ths_sector_raw: dict[str, Any] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -908,6 +910,9 @@ def build_daily_report(
         zt_stocks=zt_stocks,
     )
 
+    # 5.65 Tonghuashun (同花顺) zero-key cross-validation on themes & ZT stocks
+    ths_snapshot = apply_ths_cross_validation(zt_stocks, theme_clusters, ths_sector_raw)
+
     # 5.7 Multi-factor potential-stock scoring
     score_potential_stocks(zt_stocks, theme_clusters, policy_signals)
 
@@ -997,4 +1002,5 @@ def build_daily_report(
         pattern_counts=pattern_counts,
         session_counts=session_counts,
         ladder=ladder,
+        ths_snapshot=ths_snapshot,
     )
