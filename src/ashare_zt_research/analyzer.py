@@ -711,6 +711,8 @@ def build_daily_report(
             ma3_tight_days_10d=_safe_int(k_info.get("ma3_tight_days_10d")),
             ma4_tight_days_10d=_safe_int(k_info.get("ma4_tight_days_10d")),
             vol_ratio_5d=round(_safe_float(k_info.get("vol_ratio_5d"), 1.0), 2),
+            vol_ratio_1d=round(_safe_float(k_info.get("vol_ratio_1d"), 1.0), 2),
+            volume_surge_tag=str(k_info.get("volume_surge_tag") or ""),
             pierce_3_lines=bool(k_info.get("pierce_3_lines")),
             pierce_4_lines=bool(k_info.get("pierce_4_lines")),
             ma_align_stage=str(k_info.get("ma_align_stage") or "未粘合"),
@@ -961,6 +963,8 @@ def build_daily_report(
                 pre_min_spread_pct=round(_safe_float(item.get("pre_min_spread_pct"), 999.0), 2),
                 tight_days_10d=_safe_int(item.get("tight_days_10d")),
                 vol_ratio_5d=round(_safe_float(item.get("vol_ratio_5d"), 1.0), 2),
+                vol_ratio_1d=round(_safe_float(item.get("vol_ratio_1d"), 1.0), 2),
+                volume_surge_tag=str(item.get("volume_surge_tag") or ""),
                 pierce_lines=bool(item.get("pierce_lines")),
                 quality_score=round(_safe_float(item.get("quality_score")), 1),
                 ma_align_note=str(item.get("ma_align_note") or ""),
@@ -997,6 +1001,8 @@ def build_daily_report(
                     pre_min_spread_pct=s.ma4_pre_min_spread_pct if is4 else s.ma3_pre_min_spread_pct,
                     tight_days_10d=s.ma4_tight_days_10d if is4 else s.ma3_tight_days_10d,
                     vol_ratio_5d=s.vol_ratio_5d,
+                    vol_ratio_1d=s.vol_ratio_1d,
+                    volume_surge_tag=s.volume_surge_tag,
                     pierce_lines=s.pierce_4_lines if is4 else s.pierce_3_lines,
                     quality_score=85.0 if is4 else 72.0,
                     ma_align_note=s.ma_align_note,
@@ -1010,11 +1016,13 @@ def build_daily_report(
     }
     market_ma_stocks.sort(key=lambda x: (stage_order.get(x.ma_align_stage, 9), -x.quality_score, -x.pct_chg))
     ma_ind_counts = Counter(x.industry for x in market_ma_stocks if x.industry).most_common(15)
+    vol_surge_count = sum(1 for x in market_ma_stocks if x.volume_surge_tag)
     market_ma_scan_meta = {
         "enabled": bool(ma_raw.get("enabled")),
         "scanned_count": int(ma_raw.get("scanned_count") or 0),
         "total_hits": int(ma_raw.get("total_hits") or len(market_ma_stocks)),
         "displayed_count": len(market_ma_stocks),
+        "volume_surge_count": vol_surge_count,
         "stage_counts": ma_raw.get("stage_counts") or {},
         "top_industries": ma_ind_counts,
     }

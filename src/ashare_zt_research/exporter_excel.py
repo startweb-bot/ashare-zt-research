@@ -806,7 +806,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "四线离散(%)",
         "突破前最紧(%)",
         "近10日粘合天数",
+        "放量标记",
         "5日量比",
+        "较昨日量比",
         "成交额(亿)",
         "换手率(%)",
         "流通市值(亿)",
@@ -839,7 +841,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 m.ma4_spread_pct if m.ma4_spread_pct < 500 else "",
                 m.pre_min_spread_pct if m.pre_min_spread_pct < 500 else "",
                 m.tight_days_10d,
+                m.volume_surge_tag or "平量/缩量",
                 m.vol_ratio_5d,
+                m.vol_ratio_1d,
                 round(m.turnover_amount / 1e8, 2),
                 m.turnover_rate if m.turnover_rate > 0 else "",
                 round(m.circulating_mv / 1e8, 1) if m.circulating_mv > 0 else "",
@@ -857,9 +861,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (9, 27) else "center",
+                horizontal="left" if c_i in (9, 29) else "center",
                 vertical="center",
-                wrap_text=(c_i in (9, 27)),
+                wrap_text=(c_i in (9, 29)),
             )
         if m.ma_align_stage == "四线合一·刚突破":
             ws_ma.cell(row=r_i, column=3).font = RED_FONT
@@ -871,12 +875,18 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             ws_ma.cell(row=r_i, column=10).font = RED_FONT
             ws_ma.cell(row=r_i, column=10).fill = RED_BG
         ws_ma.cell(row=r_i, column=13).font = RED_FONT if m.pct_chg >= 0 else GREEN_FONT
+        if m.volume_surge_tag in ("巨量起爆", "倍量放量"):
+            ws_ma.cell(row=r_i, column=19).font = RED_FONT
+            ws_ma.cell(row=r_i, column=19).fill = RED_BG
+        elif m.volume_surge_tag == "温和放量":
+            ws_ma.cell(row=r_i, column=19).font = AMBER_FONT
+            ws_ma.cell(row=r_i, column=19).fill = AMBER_BG
 
     ws_ma.freeze_panes = "F2"
     ws_ma.auto_filter.ref = f"A1:{get_column_letter(len(ma_headers))}{len(report.market_ma_align_stocks) + 1}"
     _apply_table_widths(
         ws_ma,
-        [6, 11, 16, 10, 12, 10, 13, 14, 28, 9, 11, 10, 11, 9, 11, 11, 12, 13, 10, 11, 10, 12, 9, 9, 9, 9, 48],
+        [6, 11, 16, 10, 12, 10, 13, 14, 28, 9, 11, 10, 11, 9, 11, 11, 12, 13, 12, 10, 11, 11, 10, 12, 9, 9, 9, 9, 48],
     )
 
     wb.save(out)

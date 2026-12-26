@@ -1392,6 +1392,7 @@ class AShareFetcher:
             and cached.get("scanned_count", 0) > 0
             and cached.get("items")
             and "industry" in cached["items"][0]
+            and "volume_surge_tag" in cached["items"][0]
         ):
             return cached
 

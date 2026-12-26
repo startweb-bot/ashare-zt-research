@@ -50,6 +50,8 @@ def evaluate_ma_alignment(rows: list[list[Any]]) -> dict[str, Any]:
         "ma3_tight_days_10d": 0,
         "ma4_tight_days_10d": 0,
         "vol_ratio_5d": 1.0,
+        "vol_ratio_1d": 1.0,
+        "volume_surge_tag": "",
         "pierce_3_lines": False,
         "pierce_4_lines": False,
         "ma_align_stage": "未粘合",
@@ -107,12 +109,24 @@ def evaluate_ma_alignment(rows: list[list[Any]]) -> dict[str, Any]:
         else 0
     )
 
-    # Volume ratio vs prior 5-day average volume
+    # Volume ratio vs prior 5-day average volume & vs yesterday
     vol_ratio = 1.0
     if n >= 6:
         prev5_vol = sum(vols[t - 5 : t]) / 5.0
         if prev5_vol > 0 and vols[t] > 0:
             vol_ratio = round(vols[t] / prev5_vol, 2)
+    vol_ratio_1d = 1.0
+    if n >= 2 and vols[t - 1] > 0 and vols[t] > 0:
+        vol_ratio_1d = round(vols[t] / vols[t - 1], 2)
+
+    if vol_ratio >= 3.0 or (vol_ratio_1d >= 3.5 and vol_ratio >= 2.0):
+        volume_surge_tag = "巨量起爆"
+    elif vol_ratio >= 2.0 or (vol_ratio_1d >= 2.0 and vol_ratio >= 1.5):
+        volume_surge_tag = "倍量放量"
+    elif vol_ratio >= 1.5 or (vol_ratio_1d >= 1.6 and vol_ratio >= 1.25):
+        volume_surge_tag = "温和放量"
+    else:
+        volume_surge_tag = ""
 
     cur_open = opens[t]
     cur_close = closes[t]
@@ -190,6 +204,8 @@ def evaluate_ma_alignment(rows: list[list[Any]]) -> dict[str, Any]:
         "ma3_tight_days_10d": tight3_10d,
         "ma4_tight_days_10d": tight4_10d,
         "vol_ratio_5d": vol_ratio,
+        "vol_ratio_1d": vol_ratio_1d,
+        "volume_surge_tag": volume_surge_tag,
         "pierce_3_lines": pierce_3,
         "pierce_4_lines": pierce_4,
         "ma_align_stage": stage,
@@ -301,6 +317,8 @@ def evaluate_market_ma_candidate(
         "pre_min_spread_pct": pre_sp,
         "tight_days_10d": tdays,
         "vol_ratio_5d": vr,
+        "vol_ratio_1d": float(res.get("vol_ratio_1d") or 1.0),
+        "volume_surge_tag": str(res.get("volume_surge_tag") or ""),
         "pierce_lines": pierce,
         "quality_score": round(min(100.0, q), 1),
         "ma_align_note": res["ma_align_note"],

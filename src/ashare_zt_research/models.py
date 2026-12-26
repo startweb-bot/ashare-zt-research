@@ -253,6 +253,8 @@ class StockZTDetail:
     ma3_tight_days_10d: int = 0  # 近10日三线粘合天数
     ma4_tight_days_10d: int = 0  # 近10日四线粘合天数
     vol_ratio_5d: float = 1.0  # 当日量比 (较前5日均量)
+    vol_ratio_1d: float = 1.0  # 较昨日放量倍数
+    volume_surge_tag: str = ""  # 巨量起爆 / 倍量放量 / 温和放量 / ""
     pierce_3_lines: bool = False  # 一阳穿三线
     pierce_4_lines: bool = False  # 一阳穿四线
     ma_align_stage: str = "未粘合"  # 四线合一·刚突破 / 四线合一·紧密粘合 / 三线合一·刚突破 / 三线合一·紧密粘合 / 未粘合
@@ -453,6 +455,8 @@ class MarketMAAlignStock:
     pre_min_spread_pct: float = 999.0
     tight_days_10d: int = 0
     vol_ratio_5d: float = 1.0
+    vol_ratio_1d: float = 1.0
+    volume_surge_tag: str = ""  # 巨量起爆 / 倍量放量 / 温和放量 / ""
     pierce_lines: bool = False
     quality_score: float = 0.0
     ma_align_note: str = ""

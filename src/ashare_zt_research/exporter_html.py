@@ -451,6 +451,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         </select>
         <select id="maScanTypeFilter">
           <option value="">全部状态（涨停 + 非涨停）</option>
+          <option value="vol_surge">🔥 仅放量异动（温和放量及以上）</option>
+          <option value="vol_heavy">💥 仅倍量 / 巨量起爆（≥2倍量）</option>
+          <option value="non_zt_vol">⚡ 非涨停 + 放量异动（重点潜伏启动）</option>
           <option value="non_zt">仅非涨停（潜伏 / 刚启动）</option>
           <option value="zt_only">仅今日涨停</option>
           <option value="pierce">仅一阳穿四线 / 一阳穿三线</option>
@@ -477,7 +480,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <th class="num">收盘价</th>
               <th class="center">当前离散 / 突破前最紧</th>
               <th class="center">近10日粘合</th>
-              <th class="num">5日量比</th>
+              <th class="center">放量状态 / 量比</th>
               <th class="num">成交额 / 换手 / 流值</th>
               <th class="center">MA5 / 10 / 20 / 60</th>
               <th>形态测算说明</th>
@@ -1371,7 +1374,7 @@ function renderMarketMaScanSummary() {
   }
   const sc = meta.stage_counts || {};
   if (metaEl) {
-    metaEl.textContent = `全市场共扫描 ${meta.scanned_count || 0} 只非 ST A 股 ｜ 全市场总命中 ${meta.total_hits || list.length} 只（展示精选 ${list.length} 只，含非涨停启动与潜伏标的）`;
+    metaEl.textContent = `全市场共扫描 ${meta.scanned_count || 0} 只非 ST A 股 ｜ 总命中 ${meta.total_hits || list.length} 只（展示精选 ${list.length} 只，其中明显放量动作 ${meta.volume_surge_count || 0} 只）`;
   }
   const groups = [
     ["四线合一·刚突破", "MA5/10/20/60 粘合后放量阳线突破（含非涨停启动 + 涨停起爆）"],
@@ -1388,6 +1391,7 @@ function renderMarketMaScanSummary() {
       const clickAttr = x.is_zt_today ? `onclick="openStockModal('${x.code}')"` : `onclick="document.getElementById('maScanSearch').value='${esc(x.code)}';renderMarketMaScanTable();"`;
       return `<div class="stock-chip" ${clickAttr} title="${esc(x.ma_align_note||'')}">
         <span class="nm">${esc(x.name)}</span>
+        ${volSurgeMicroBadge(x.volume_surge_tag)}
         ${x.industry ? '<span class="pill pill-gray" style="font-size:10px;padding:1px 4px;">' + esc(x.industry) + '</span>' : ''}
         ${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}
         ${x.fuyao_hot_rank > 0 ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}
@@ -1404,6 +1408,20 @@ function renderMarketMaScanSummary() {
   }).join("");
 }
 
+function volSurgeMicroBadge(tag) {
+  if (tag === "巨量起爆") return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">🔥巨量</span>`;
+  if (tag === "倍量放量") return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">📈倍量</span>`;
+  if (tag === "温和放量") return ` <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">📶放量</span>`;
+  return "";
+}
+
+function volSurgePill(tag) {
+  if (tag === "巨量起爆") return `<span class="pill pill-up">🔥巨量起爆</span>`;
+  if (tag === "倍量放量") return `<span class="pill pill-up">📈倍量放量</span>`;
+  if (tag === "温和放量") return `<span class="pill pill-amber">📶温和放量</span>`;
+  return `<span style="font-size:11px;color:var(--text-muted);">平量/缩量</span>`;
+}
+
 function renderMarketMaScanTable() {
   const q = (document.getElementById("maScanSearch").value || "").trim().toLowerCase();
   const sf = document.getElementById("maScanStageFilter").value;
@@ -1416,12 +1434,15 @@ function renderMarketMaScanTable() {
     if (sf === "all_3" && !(x.ma_align_stage || "").startsWith("三线")) return false;
     if (sf && sf !== "all_4" && sf !== "all_3" && x.ma_align_stage !== sf) return false;
     if (indf && x.industry !== indf) return false;
+    if (tf === "vol_surge" && !x.volume_surge_tag) return false;
+    if (tf === "vol_heavy" && !["巨量起爆", "倍量放量"].includes(x.volume_surge_tag)) return false;
+    if (tf === "non_zt_vol" && (x.is_zt_today || !x.volume_surge_tag)) return false;
     if (tf === "non_zt" && x.is_zt_today) return false;
     if (tf === "zt_only" && !x.is_zt_today) return false;
     if (tf === "pierce" && !x.pierce_lines) return false;
     if (tf === "hot" && !(x.fuyao_hot_rank > 0)) return false;
     if (q) {
-      const hay = [x.code, x.name, x.board_type, x.industry, x.sub_industry, ...(x.concepts||[]), x.ma_align_stage, x.ma_align_note].join(" ").toLowerCase();
+      const hay = [x.code, x.name, x.board_type, x.industry, x.sub_industry, x.volume_surge_tag, ...(x.concepts||[]), x.ma_align_stage, x.ma_align_note].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1447,7 +1468,7 @@ function renderMarketMaScanTable() {
       <td class="center"><strong style="font-size:14.5px;" class="${x.quality_score >= 75 ? 'c-up' : 'c-blue'}">${Number(x.quality_score||0).toFixed(0)}</strong></td>
       <td class="center">${maAlignPill(x.ma_align_stage)}</td>
       <td class="center">
-        <div style="font-weight:700;">${esc(x.name)}${x.is_zt_today ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}${x.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}${x.pierce_lines ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">穿线</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(x.name)}${volSurgeMicroBadge(x.volume_surge_tag)}${x.is_zt_today ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}${x.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}${x.pierce_lines ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">穿线</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(x.code)} · ${esc(x.board_type)}</div>
       </td>
       <td style="min-width:165px;max-width:220px;">
@@ -1461,7 +1482,10 @@ function renderMarketMaScanTable() {
         <div style="font-size:11px;color:var(--text-muted);">前最紧 ${Number(x.pre_min_spread_pct||0).toFixed(1)}%</div>
       </td>
       <td class="center">${x.tight_days_10d}天</td>
-      <td class="num ${x.vol_ratio_5d >= 2 ? 'c-up' : ''}" style="font-weight:600;">${Number(x.vol_ratio_5d||1).toFixed(1)}x</td>
+      <td class="center">
+        <div>${volSurgePill(x.volume_surge_tag)}</div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">5日 <strong class="${x.vol_ratio_5d >= 2 ? 'c-up' : ''}">${Number(x.vol_ratio_5d||1).toFixed(1)}x</strong> · 昨 ${Number(x.vol_ratio_1d||1).toFixed(1)}x</div>
+      </td>
       <td class="num">
         <div>${fmtYuan(x.turnover_amount)}</div>
         <div style="font-size:11px;color:var(--text-muted);">${x.turnover_rate ? '换' + Number(x.turnover_rate).toFixed(1) + '%' : ''}${x.circulating_mv ? ' · 流' + fmtYuan(x.circulating_mv) : ''}</div>
