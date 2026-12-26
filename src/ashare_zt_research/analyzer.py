@@ -839,6 +839,10 @@ def build_daily_report(
 
     # 5.5 Parse Dragon-Tiger List (龙虎榜) and cross-link with ZT stocks
     zt_by_code = {s.code: s for s in zt_stocks}
+    pool_ind_by_code: dict[str, str] = {}
+    for p_item in (*zb_stocks, *dt_stocks, *prev_zt_stocks):
+        if p_item.industry and p_item.industry != "其他":
+            pool_ind_by_code.setdefault(p_item.code, p_item.industry)
     lhb_stocks: list[LHBStock] = []
     if lhb_df is not None and not lhb_df.empty:
         grouped_lhb: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -864,6 +868,20 @@ def build_daily_report(
             )
 
             zt_match = zt_by_code.get(c)
+            c_info = concepts_map.get(c) or {}
+            lhb_concepts = (
+                list(zt_match.concepts[:4])
+                if zt_match
+                else _filter_concepts(list(c_info.get("concepts") or []))[:4]
+            )
+            lhb_industry = (
+                zt_match.industry
+                if zt_match and zt_match.industry
+                else (
+                    str(c_info.get("industry") or "").strip()
+                    or pool_ind_by_code.get(c, "")
+                )
+            )
             lhb_item = LHBStock(
                 code=c,
                 name=str(primary.get("名称", "")).strip(),
@@ -881,7 +899,8 @@ def build_daily_report(
                 em_explain=str(primary.get("解读", "")).strip(),
                 is_zt_today=zt_match is not None,
                 primary_theme=zt_match.primary_theme if zt_match else "",
-                industry=zt_match.industry if zt_match else "",
+                industry=lhb_industry,
+                concepts=lhb_concepts,
                 inst_net_amount=inst_net,
                 north_net_amount=north_net,
                 lasa_buy_ratio_pct=lasa_ratio,

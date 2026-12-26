@@ -348,6 +348,17 @@ def main(argv: list[str] | None = None) -> int:
         seats_ok = sum(1 for v in lhb_seats_map.values() if v.get("buy") or v.get("sell"))
         print(f"    龙虎榜席位补全完成：{seats_ok}/{len(seat_targets)} 只")
 
+        # Enrich all non-ZT LHB stocks with industry & core concepts (cached, ~1-2s)
+        lhb_need_concepts = [c for c in seen_c if c not in concepts_map]
+        if lhb_need_concepts and not args.no_concepts:
+            lhb_c_map, _ = fetcher.fetch_batch_details(
+                [(c, 0.0) for c in lhb_need_concepts],
+                date_yyyymmdd,
+                fetch_intraday=False,
+                fetch_concepts=True,
+            )
+            concepts_map.update(lhb_c_map)
+
     # National policy, CCTV Xinwen Lianbo & macro flashes
     cctv_date, cctv_rows, gov_rows, flash_rows = "", [], [], []
     if not args.no_policy:

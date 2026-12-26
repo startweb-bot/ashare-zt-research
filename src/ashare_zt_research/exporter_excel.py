@@ -371,6 +371,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "序号",
         "代码",
         "名称",
+        "所属行业",
+        "核心概念/题材",
         "是否涨停",
         "涨幅(%)",
         "龙虎榜净买(万)",
@@ -398,11 +400,14 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             if item.sell_seats
             else ""
         )
+        lhb_con_txt = "、".join(dict.fromkeys(([item.primary_theme] if item.primary_theme else []) + list(item.concepts[:3])))
         ws_lhb.append(
             [
                 i,
                 item.code,
                 item.name,
+                item.industry,
+                lhb_con_txt,
                 "涨停" if item.is_zt_today else "",
                 item.pct_chg,
                 round(item.lhb_net_amount / 1e4, 1),
@@ -425,23 +430,23 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (10, 11, 12, 13, 14, 15, 16) else "center",
+                horizontal="left" if c_i in (5, 12, 13, 14, 15, 16, 17, 18) else "center",
                 vertical="center",
-                wrap_text=(c_i in (12, 13, 14, 15)),
+                wrap_text=(c_i in (5, 14, 15, 16, 17)),
             )
         if item.is_zt_today:
-            ws_lhb.cell(row=r_i, column=4).font = RED_FONT
-            ws_lhb.cell(row=r_i, column=4).fill = RED_BG
-        ws_lhb.cell(row=r_i, column=5).font = RED_FONT if item.pct_chg >= 0 else GREEN_FONT
-        ws_lhb.cell(row=r_i, column=6).font = RED_FONT if item.lhb_net_amount >= 0 else GREEN_FONT
+            ws_lhb.cell(row=r_i, column=6).font = RED_FONT
+            ws_lhb.cell(row=r_i, column=6).fill = RED_BG
+        ws_lhb.cell(row=r_i, column=7).font = RED_FONT if item.pct_chg >= 0 else GREEN_FONT
+        ws_lhb.cell(row=r_i, column=8).font = RED_FONT if item.lhb_net_amount >= 0 else GREEN_FONT
         if item.inst_net_amount > 0:
-            ws_lhb.cell(row=r_i, column=7).font = RED_FONT
+            ws_lhb.cell(row=r_i, column=9).font = RED_FONT
         elif item.inst_net_amount < 0:
-            ws_lhb.cell(row=r_i, column=7).font = GREEN_FONT
+            ws_lhb.cell(row=r_i, column=9).font = GREEN_FONT
 
     ws_lhb.freeze_panes = "D2"
     ws_lhb.auto_filter.ref = f"A1:{get_column_letter(len(lhb_headers))}{len(report.lhb_stocks) + 1}"
-    _apply_table_widths(ws_lhb, [6, 10, 12, 9, 9, 14, 13, 13, 13, 16, 22, 28, 28, 36, 30, 24])
+    _apply_table_widths(ws_lhb, [6, 10, 12, 13, 24, 9, 9, 14, 13, 13, 13, 16, 22, 28, 28, 36, 30, 24])
 
     # ------------------------------------------------------------------
     # Sheet 7: 国家政策与板块映射
@@ -524,6 +529,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "涨停统计",
         "主归属题材",
         "所属行业",
+        "核心概念标签",
         "封板形态",
         "首封时间",
         "主力净流入(万)",
@@ -553,6 +559,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 st.zt_stats_label,
                 st.primary_theme,
                 st.industry,
+                "、".join(st.concepts[:4]),
                 st.seal_pattern,
                 st.first_seal_time,
                 round(st.main_net_amount / 1e4, 1) if st.flow_source == "sina" else "",
@@ -576,22 +583,22 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (3, 7, 8, 9, 18, 19) else "center",
+                horizontal="left" if c_i in (3, 7, 8, 9, 10, 19, 20) else "center",
                 vertical="center",
-                wrap_text=(c_i in (18, 19)),
+                wrap_text=(c_i in (9, 19, 20)),
             )
         if st.potential_score >= 70:
             ws_pot.cell(row=r_i, column=2).font = RED_FONT
             ws_pot.cell(row=r_i, column=2).fill = RED_BG
         if st.flow_source == "sina":
-            ws_pot.cell(row=r_i, column=11).font = RED_FONT if st.main_net_amount >= 0 else GREEN_FONT
-            ws_pot.cell(row=r_i, column=14).font = RED_FONT if st.main_net_5d >= 0 else GREEN_FONT
+            ws_pot.cell(row=r_i, column=12).font = RED_FONT if st.main_net_amount >= 0 else GREEN_FONT
+            ws_pot.cell(row=r_i, column=15).font = RED_FONT if st.main_net_5d >= 0 else GREEN_FONT
         if st.potential_risks:
-            ws_pot.cell(row=r_i, column=19).font = AMBER_FONT
+            ws_pot.cell(row=r_i, column=20).font = AMBER_FONT
 
     ws_pot.freeze_panes = "F2"
     ws_pot.auto_filter.ref = f"A1:{get_column_letter(len(pot_headers))}{len(ranked) + 1}"
-    _apply_table_widths(ws_pot, [6, 11, 14, 10, 12, 11, 15, 13, 12, 11, 14, 12, 15, 14, 11, 11, 10, 42, 26, 22, 14, 14])
+    _apply_table_widths(ws_pot, [6, 11, 14, 10, 12, 11, 15, 13, 24, 12, 11, 14, 12, 15, 14, 11, 11, 10, 42, 26, 22, 14, 14])
 
     # ------------------------------------------------------------------
     # Sheet 9: 股东筹码与解禁预警
@@ -601,6 +608,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "序号",
         "代码",
         "名称",
+        "所属行业",
+        "主归属题材",
         "涨停统计",
         "实际控制人",
         "名义流值(亿)",
@@ -635,6 +644,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 i,
                 st.code,
                 st.name,
+                st.industry,
+                st.primary_theme,
                 st.zt_stats_label,
                 st.actual_controller,
                 round(st.circulating_mv / 1e8, 2),
@@ -658,21 +669,21 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (5, 16, 17) else "center",
+                horizontal="left" if c_i in (5, 7, 18, 19) else "center",
                 vertical="center",
-                wrap_text=(c_i in (5, 16, 17)),
+                wrap_text=(c_i in (7, 18, 19)),
             )
         if st.holder_num and st.holder_num_chg_pct <= -5.0:
-            ws_sh.cell(row=r_i, column=14).font = RED_FONT
-        elif st.holder_num and st.holder_num_chg_pct >= 15.0:
-            ws_sh.cell(row=r_i, column=14).font = AMBER_FONT
-        if st.unlock_warning:
             ws_sh.cell(row=r_i, column=16).font = RED_FONT
-            ws_sh.cell(row=r_i, column=16).fill = RED_BG
+        elif st.holder_num and st.holder_num_chg_pct >= 15.0:
+            ws_sh.cell(row=r_i, column=16).font = AMBER_FONT
+        if st.unlock_warning:
+            ws_sh.cell(row=r_i, column=18).font = RED_FONT
+            ws_sh.cell(row=r_i, column=18).fill = RED_BG
 
-    ws_sh.freeze_panes = "E2"
+    ws_sh.freeze_panes = "F2"
     ws_sh.auto_filter.ref = f"A1:{get_column_letter(len(sh_headers))}{len(report.zt_stocks) + 1}"
-    _apply_table_widths(ws_sh, [6, 10, 12, 11, 24, 13, 15, 15, 15, 15, 12, 12, 12, 12, 12, 34, 38])
+    _apply_table_widths(ws_sh, [6, 10, 12, 13, 16, 11, 24, 13, 15, 15, 15, 15, 12, 12, 12, 12, 12, 34, 38])
 
     # ------------------------------------------------------------------
     # Sheet 10: 控异动趋势与两融财报
@@ -682,6 +693,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "序号",
         "代码",
         "名称",
+        "所属行业",
+        "主归属题材",
         "涨停统计",
         "控异动阶段",
         "官方基准",
@@ -725,6 +738,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 i,
                 st.code,
                 st.name,
+                st.industry,
+                st.primary_theme,
                 st.zt_stats_label,
                 st.anomaly_control_stage,
                 st.anomaly_benchmark,
@@ -762,38 +777,38 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (12, 18, 19, 30, 31) else "center",
+                horizontal="left" if c_i in (5, 14, 20, 21, 32, 33) else "center",
                 vertical="center",
-                wrap_text=(c_i in (12, 18, 30, 31)),
+                wrap_text=(c_i in (14, 20, 32, 33)),
             )
         if st.anomaly_control_stage in ("已触严重异动", "强控异动区"):
-            ws_tf.cell(row=r_i, column=5).font = RED_FONT
-            ws_tf.cell(row=r_i, column=5).fill = RED_BG
-            ws_tf.cell(row=r_i, column=11).font = RED_FONT
-        elif st.anomaly_control_stage == "控异动预警":
-            ws_tf.cell(row=r_i, column=5).font = AMBER_FONT
-            ws_tf.cell(row=r_i, column=5).fill = AMBER_BG
-        if st.ma_align_stage.startswith("四线"):
+            ws_tf.cell(row=r_i, column=7).font = RED_FONT
+            ws_tf.cell(row=r_i, column=7).fill = RED_BG
             ws_tf.cell(row=r_i, column=13).font = RED_FONT
-            ws_tf.cell(row=r_i, column=13).fill = RED_BG
+        elif st.anomaly_control_stage == "控异动预警":
+            ws_tf.cell(row=r_i, column=7).font = AMBER_FONT
+            ws_tf.cell(row=r_i, column=7).fill = AMBER_BG
+        if st.ma_align_stage.startswith("四线"):
+            ws_tf.cell(row=r_i, column=15).font = RED_FONT
+            ws_tf.cell(row=r_i, column=15).fill = RED_BG
         elif st.ma_align_stage.startswith("三线"):
-            ws_tf.cell(row=r_i, column=13).font = AMBER_FONT
-            ws_tf.cell(row=r_i, column=13).fill = AMBER_BG
+            ws_tf.cell(row=r_i, column=15).font = AMBER_FONT
+            ws_tf.cell(row=r_i, column=15).fill = AMBER_BG
         if st.breakout_250d:
-            ws_tf.cell(row=r_i, column=20).font = RED_FONT
+            ws_tf.cell(row=r_i, column=22).font = RED_FONT
         if st.is_margin_target and st.margin_net_buy != 0:
-            ws_tf.cell(row=r_i, column=24).font = RED_FONT if st.margin_net_buy > 0 else GREEN_FONT
+            ws_tf.cell(row=r_i, column=26).font = RED_FONT if st.margin_net_buy > 0 else GREEN_FONT
         if st.is_loss_making:
-            ws_tf.cell(row=r_i, column=27).font = GREEN_FONT
+            ws_tf.cell(row=r_i, column=29).font = GREEN_FONT
         if st.reduce_warning:
-            ws_tf.cell(row=r_i, column=30).font = RED_FONT
-            ws_tf.cell(row=r_i, column=30).fill = RED_BG
+            ws_tf.cell(row=r_i, column=32).font = RED_FONT
+            ws_tf.cell(row=r_i, column=32).fill = RED_BG
 
-    ws_tf.freeze_panes = "E2"
+    ws_tf.freeze_panes = "F2"
     ws_tf.auto_filter.ref = f"A1:{get_column_letter(len(tf_headers))}{len(report.zt_stocks) + 1}"
     _apply_table_widths(
         ws_tf,
-        [6, 10, 12, 11, 14, 10, 11, 11, 11, 12, 16, 44, 16, 11, 11, 12, 10, 42, 14, 13, 13, 9, 13, 13, 12, 12, 12, 10, 8, 22, 42],
+        [6, 10, 12, 13, 16, 11, 14, 10, 11, 11, 11, 12, 16, 44, 16, 11, 11, 12, 10, 42, 14, 13, 13, 9, 13, 13, 12, 12, 12, 10, 8, 22, 42],
     )
 
     # ------------------------------------------------------------------

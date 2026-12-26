@@ -412,7 +412,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <th class="center">分层</th>
               <th class="center">股票</th>
               <th class="center">连板 / 形态</th>
-              <th>主归属题材</th>
+              <th>所属板块 / 题材概念</th>
               <th class="num">主力净流入</th>
               <th class="num">主力占比</th>
               <th class="num">特大单净流入</th>
@@ -621,7 +621,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="panel">
       <div class="panel-title">当日龙虎榜资金拆解（点击行查看买卖前五席位）<small>共 {{ sentiment.lhb_count }} 只上榜，其中今日涨停 {{ sentiment.zt_on_lhb_count }} 只</small></div>
       <div class="filter-bar">
-        <input type="text" id="lhbSearch" placeholder="搜索代码 / 名称 / 游资席位 / 筹码定性 / 上榜原因..." />
+        <input type="text" id="lhbSearch" placeholder="搜索代码 / 名称 / 板块行业 / 游资席位 / 筹码定性 / 上榜原因..." />
         <select id="lhbFilter">
           <option value="all">全部上榜股</option>
           <option value="zt">仅今日涨停上榜</option>
@@ -636,6 +636,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <thead>
             <tr>
               <th>代码 / 名称</th>
+              <th>所属板块 / 概念</th>
               <th class="center">今日状态</th>
               <th class="num">涨幅</th>
               <th class="num">龙虎榜净买</th>
@@ -786,6 +787,23 @@ const fmtYuan = (v) => {
 };
 const fmtPct = (v) => (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const sectorMicroTag = (ind, theme) => {
+  const i = (ind || "").trim();
+  const t = (theme || "").trim();
+  let html = "";
+  if (i && i !== "其他") html += ` <span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(i)}</span>`;
+  if (t && t !== i && t !== "独立/公告题材" && t !== "其他/独立题材") {
+    html += ` <span class="pill pill-blue" style="font-size:10px;padding:1px 5px;">${esc(t)}</span>`;
+  }
+  return html;
+};
+const sectorShortText = (s) => {
+  if (!s) return "";
+  const i = (s.industry || "").trim();
+  const t = (s.primary_theme || "").trim();
+  if (t && t !== "独立/公告题材" && t !== "其他/独立题材" && i && i !== t && i !== "其他") return `${i}·${t}`;
+  return (i && i !== "其他") ? i : (t || "");
+};
 
 // Stock lookup map
 const stockByCode = {};
@@ -863,7 +881,9 @@ function renderPolicyFundingCards() {
     const secPills = (p.mapped_sectors || []).map(s => `<span class="pill pill-blue" style="font-size:10.5px;">${esc(s)}</span>`).join(" ");
     const ztChips = (p.matched_zt_codes || []).slice(0, 4).map(code => {
       const s = stockByCode[code];
-      return s ? `<span class="pill pill-up" style="cursor:pointer;font-size:10.5px;" onclick="openStockModal('${s.code}')">${esc(s.name)}</span>` : "";
+      if (!s) return "";
+      const secTxt = sectorShortText(s);
+      return `<span class="pill pill-up" style="cursor:pointer;font-size:10.5px;" onclick="openStockModal('${s.code}')" title="${esc(secTxt)}">${esc(s.name)}${secTxt ? '<span style="opacity:0.78;font-weight:400;">·' + esc(s.industry || s.primary_theme) + '</span>' : ''}</span>`;
     }).join(" ");
     return `<div class="theme-card" style="${p.funding_level === '💰强资金落地' ? 'border-color:rgba(220,38,38,0.35);' : ''}">
       <div class="theme-head" style="margin-bottom:6px;">
@@ -886,7 +906,7 @@ function renderPolicySignalCard(sig) {
     const s = stockByCode[code];
     if (!s) return "";
     return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
-      <span class="nm">${esc(s.name)}</span>
+      <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
       <span class="meta">${esc(s.zt_stats_label)}</span>
     </div>`;
   }).join("");
@@ -963,7 +983,9 @@ function renderPolicyTable() {
     const secHtml = (p.mapped_sectors || []).map(s => `<span class="pill pill-blue" style="margin:2px;">${esc(s)}</span>`).join("");
     const ztHtml = (p.matched_zt_codes || []).map(code => {
       const s = stockByCode[code];
-      return s ? `<span class="pill pill-up" style="cursor:pointer;margin:2px;" onclick="openStockModal('${s.code}')">${esc(s.name)}</span>` : "";
+      if (!s) return "";
+      const secLbl = s.industry && s.industry !== "其他" ? s.industry : s.primary_theme;
+      return `<span class="pill pill-up" style="cursor:pointer;margin:2px;" onclick="openStockModal('${s.code}')" title="${esc(sectorShortText(s))}">${esc(s.name)}${secLbl ? '<span style="opacity:0.78;font-weight:400;">(' + esc(secLbl) + ')</span>' : ''}</span>`;
     }).join("") || `<span style="color:var(--text-muted);font-size:11.5px;">—</span>`;
     return `<tr style="cursor:default;">
       <td class="center">
@@ -998,8 +1020,8 @@ ladderBox.innerHTML = Object.entries(REPORT_DATA.ladder).map(([bucket, codes]) =
   const chips = codes.map(code => {
     const s = stockByCode[code];
     return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
-      <span class="nm">${esc(s.name)}</span>
-      <span class="meta">${esc(s.primary_theme)} · ${esc(s.first_seal_time.slice(0,5))} · ${esc(s.seal_pattern)}</span>
+      <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
+      <span class="meta">${esc(s.first_seal_time.slice(0,5))} · ${esc(s.seal_pattern)}</span>
     </div>`;
   }).join("");
   return `<div class="ladder-row">
@@ -1038,7 +1060,7 @@ function renderThsCrossPanel() {
   const inflowRows = (snap.top_inflow_concepts || []).map(b => {
     const ztHit = byName[(b.leader || "").replace(/Ａ/g, "A").trim()];
     const leaderHtml = ztHit
-      ? `<span class="pill pill-up" style="cursor:pointer;" onclick="openStockModal('${ztHit.code}')">${esc(b.leader)} (涨停)</span>`
+      ? `<span class="pill pill-up" style="cursor:pointer;" onclick="openStockModal('${ztHit.code}')">${esc(b.leader)} (涨停${ztHit.industry ? '·' + esc(ztHit.industry) : ''})</span>`
       : `<span>${esc(b.leader || '-')}</span>`;
     return `<tr style="cursor:default;">
       <td style="font-weight:600;">${esc(b.name)}</td>
@@ -1051,7 +1073,7 @@ function renderThsCrossPanel() {
   const ledStocks = REPORT_DATA.zt_stocks.filter(s => (s.ths_led_boards || []).length > 0);
   const ledChips = ledStocks.map(s => `
     <div class="stock-chip" onclick="openStockModal('${s.code}')">
-      <span class="nm">${esc(s.name)}</span>
+      <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, "")}
       <span class="pill pill-up" style="font-size:10.5px;">${esc(s.ths_led_boards[0])}${s.ths_led_boards.length > 1 ? ' +' + (s.ths_led_boards.length - 1) : ''}</span>
       <span class="meta">${esc(s.zt_stats_label)}${s.ths_board_net_yi !== null && s.ths_board_net_yi !== undefined ? ' · 板块净额' + (s.ths_board_net_yi >= 0 ? '+' : '') + Number(s.ths_board_net_yi).toFixed(1) + '亿' : ''}</span>
     </div>
@@ -1080,7 +1102,7 @@ themeGrid.innerHTML = REPORT_DATA.theme_clusters.map(cl => {
       ? `<span class="pill pill-up">${esc(s.zt_stats_label)}</span>`
       : (s.zt_stats_label !== "首板" ? `<span class="pill pill-amber">${esc(s.zt_stats_label)}</span>` : "");
     return `<div class="stock-chip" onclick="openStockModal('${s.code}')">
-      <span class="nm">${esc(s.name)}</span>${bTag}
+      <span class="nm">${esc(s.name)}</span>${bTag}${sectorMicroTag(s.industry, "")}
       <span class="meta">${esc(s.first_seal_time.slice(0,5))}</span>
     </div>`;
   }).join("");
@@ -1222,7 +1244,7 @@ function renderZtTable() {
     <tr onclick="openStockModal('${s.code}')">
       <td class="center">
         <div style="font-weight:700;">${esc(s.name)}${s.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">🔥热#' + s.fuyao_hot_rank + '</span>' : ''}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${(s.ths_led_boards && s.ths_led_boards.length) ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="同花顺领涨:' + esc(s.ths_led_boards.join('、')) + '">同花顺领涨</span>' : ''}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}${s.industry ? ' · ' + esc(s.industry) : ''}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
         <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>
@@ -1231,6 +1253,7 @@ function renderZtTable() {
       <td>
         <div style="font-weight:600;">${esc(s.primary_theme)}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.industry)}${s.fuyao_zt_reason ? ' · <span style="color:var(--blue);font-weight:600;">同花顺:' + esc(s.fuyao_zt_reason) + '</span>' : ''}</div>
+        <div style="margin-top:2px;">${(s.concepts || []).slice(0, 2).map(c => `<span class="pill pill-blue" style="font-size:10px;padding:1px 4px;margin:1px 2px 0 0;cursor:pointer;" onclick="event.stopPropagation();document.getElementById('searchInput').value='${esc(c)}';renderZtTable();">${esc(c)}</span>`).join("")}</div>
       </td>
       <td class="center">${patternPill(s.seal_pattern)}</td>
       <td class="center spark-cell">${buildSparkline(s)}</td>
@@ -1295,9 +1318,16 @@ function renderAnomalyRadar() {
   const anyHit = REPORT_DATA.zt_stocks.some(s => ["已触严重异动", "强控异动区", "控异动预警"].includes(s.anomaly_control_stage));
   if (!anyHit) {
     const normList = REPORT_DATA.zt_stocks.filter(s => s.anomaly_control_stage === "普通异动区");
+    const normChips = normList.slice(0, 10).map(s => `
+      <div class="stock-chip" onclick="openStockModal('${s.code}')">
+        <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
+        <span class="meta">3日偏离${fmtPct(s.dev_3d_pct)}</span>
+      </div>
+    `).join("");
     grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;">
       <div class="theme-head"><div class="theme-name"><span class="pill pill-blue">全市场控异动状态温和</span></div><span class="pill pill-gray">普通异动区 ${normList.length} 只</span></div>
-      <div style="font-size:12px;color:var(--text-muted);">当日涨停股均未触及严重异动或强控异动阈值（10日+100% / 30日+200% / 10日同向4次或3次）。${normList.length ? '进入普通3日异动区标的：' + normList.slice(0, 8).map(s => s.name + '(' + fmtPct(s.dev_3d_pct) + ')').join('、') : ''}</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:${normList.length ? '8px' : '0'};">当日涨停股均未触及严重异动或强控异动阈值（10日+100% / 30日+200% / 10日同向4次或3次）。${normList.length ? '以下为进入普通3日异动区标的：' : ''}</div>
+      ${normChips ? `<div class="chip-list">${normChips}</div>` : ''}
     </div>`;
     return;
   }
@@ -1310,7 +1340,7 @@ function renderAnomalyRadar() {
         ? `明日安全≤${fmtPct(s.next_day_safe_gain_pct)}`
         : `10日${fmtPct(s.dev_10d_pct)}`;
       return `<div class="stock-chip" onclick="openStockModal('${s.code}')" title="${esc(s.anomaly_control_note||'')}">
-        <span class="nm">${esc(s.name)}</span>
+        <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
         <span class="pill ${stage === '控异动预警' ? 'pill-amber' : 'pill-up'}" style="font-size:10.5px;">${esc(capStr)}</span>
         <span class="meta">${esc(s.zt_stats_label)} · 10日${fmtPct(s.dev_10d_pct)} / 30日${fmtPct(s.dev_30d_pct)} · 异动${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次</span>
       </div>`;
@@ -1359,8 +1389,7 @@ function renderMaAlignRadar() {
       const preSp = is4 ? s.ma4_pre_min_spread_pct : s.ma3_pre_min_spread_pct;
       const pillCls = stage === "四线合一·刚突破" ? "pill-up" : (stage === "四线合一·紧密粘合" ? "pill-purple" : (stage === "三线合一·刚突破" ? "pill-blue" : "pill-amber"));
       return `<div class="stock-chip" onclick="openStockModal('${s.code}')" title="${esc(s.ma_align_note||'')}">
-        <span class="nm">${esc(s.name)}</span>
-        ${boardPermMicroBadge(s.board_type)}
+        <span class="nm">${esc(s.name)}</span>${boardPermMicroBadge(s.board_type)}${sectorMicroTag(s.industry, s.primary_theme)}
         <span class="pill ${pillCls}" style="font-size:10.5px;">最紧${Number(preSp).toFixed(1)}% · 量${Number(s.vol_ratio_5d||1).toFixed(1)}x</span>
         <span class="meta">${esc(s.zt_stats_label)} · 当前离散${Number(sp).toFixed(1)}%</span>
       </div>`;
@@ -1390,7 +1419,7 @@ function renderPotentialTierCards() {
       .sort((a, b) => (b.potential_score - a.potential_score) || (b.main_net_amount - a.main_net_amount));
     const chips = items.slice(0, 8).map(s => `
       <div class="stock-chip" onclick="openStockModal('${s.code}')">
-        <span class="nm">${esc(s.name)}</span>
+        <span class="nm">${esc(s.name)}</span>${sectorMicroTag(s.industry, s.primary_theme)}
         <span class="pill ${s.potential_score >= 70 ? 'pill-up' : 'pill-blue'}" style="font-size:10.5px;">${Number(s.potential_score||0).toFixed(0)}分</span>
         <span class="meta">${esc(s.zt_stats_label)} · 主力${s.flow_source==='sina'?fmtYuan(s.main_net_amount):'-'}</span>
       </div>
@@ -1412,7 +1441,7 @@ function renderPotentialTable() {
   let rows = REPORT_DATA.zt_stocks.filter(s => {
     if (tf && s.potential_tier !== tf) return false;
     if (q) {
-      const hay = [s.code, s.name, s.primary_theme, s.industry, s.potential_tier, ...(s.potential_highlights||[]), ...(s.potential_risks||[])].join(" ").toLowerCase();
+      const hay = [s.code, s.name, s.primary_theme, s.industry, ...(s.concepts||[]), s.potential_tier, ...(s.potential_highlights||[]), ...(s.potential_risks||[])].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1422,18 +1451,25 @@ function renderPotentialTable() {
   document.getElementById("potTbody").innerHTML = rows.map(s => {
     const hiHtml = (s.potential_highlights || []).map(h => `<span class="pill pill-blue" style="margin:1px 2px;">${esc(h)}</span>`).join("");
     const rkHtml = (s.potential_risks || []).map(r => `<span class="pill pill-amber" style="margin:1px 2px;">⚠ ${esc(r)}</span>`).join("");
+    const potConPills = (s.concepts || []).slice(0, 3).map(c =>
+      `<span class="pill pill-blue" style="font-size:10px;padding:1px 5px;margin:1px 2px 0 0;cursor:pointer;" onclick="event.stopPropagation();document.getElementById('potSearch').value='${esc(c)}';renderPotentialTable();">${esc(c)}</span>`
+    ).join("");
     return `<tr onclick="openStockModal('${s.code}')">
       <td class="center"><strong style="font-size:15px;" class="${s.potential_score >= 70 ? 'c-up' : 'c-blue'}">${Number(s.potential_score||0).toFixed(0)}</strong></td>
       <td class="center">${tierPill(s.potential_tier)}</td>
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">减持</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}${s.real_free_mv ? ' · 实流' + fmtYuan(s.real_free_mv) : ''}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${boardPermMicroBadge(s.board_type)}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">减持</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}${s.industry ? ' · <strong>' + esc(s.industry) + '</strong>' : ''}${s.real_free_mv ? ' · 实流' + fmtYuan(s.real_free_mv) : ''}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
         <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>
         <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">${esc(s.seal_pattern)} · ${esc(s.first_seal_time.slice(0,5))}</div>
       </td>
-      <td><div style="font-weight:600;">${esc(s.primary_theme)}</div><div style="font-size:11px;color:var(--text-muted);">${esc(s.industry)}</div></td>
+      <td style="min-width:155px;max-width:210px;">
+        <div style="font-weight:600;">${esc(s.primary_theme)}</div>
+        <div style="font-size:11px;color:var(--text-muted);">${esc(s.industry)}</div>
+        <div style="margin-top:2px;">${potConPills}</div>
+      </td>
       <td class="num ${s.main_net_amount >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${s.flow_source==='sina' ? fmtYuan(s.main_net_amount) : '-'}</td>
       <td class="num ${s.main_net_pct >= 0 ? 'c-up' : 'c-down'}">${s.flow_source==='sina' ? fmtPct(s.main_net_pct) : '-'}</td>
       <td class="num ${s.super_net_amount >= 0 ? 'c-up' : 'c-down'}">${s.flow_source==='sina' ? fmtYuan(s.super_net_amount) : '-'}</td>
@@ -1487,7 +1523,7 @@ function renderMarketMaScanSummary() {
         <span class="nm">${esc(x.name)}</span>
         ${boardPermMicroBadge(x.board_type)}
         ${volSurgeMicroBadge(x.volume_surge_tag)}
-        ${x.industry ? '<span class="pill pill-gray" style="font-size:10px;padding:1px 4px;">' + esc(x.industry) + '</span>' : ''}
+        ${x.industry ? '<span class="pill pill-gray" style="font-size:10px;padding:1px 4px;">' + esc(x.industry) + '</span>' : ''}${(x.concepts && x.concepts.length) ? '<span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">' + esc(x.concepts[0]) + '</span>' : ''}
         ${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}
         ${x.fuyao_hot_rank > 0 ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}
         <span class="meta">${fmtPct(x.pct_chg)} · 离散${Number(sp).toFixed(1)}% · 量${Number(x.vol_ratio_5d||1).toFixed(1)}x</span>
@@ -1650,15 +1686,27 @@ function renderLhbTable() {
     if (f === "lasa" && !(x.lasa_buy_ratio_pct >= 30)) return false;
     if (q) {
       const seatNames = [...(x.buy_seats||[]), ...(x.sell_seats||[])].map(s => s.name + " " + s.tag).join(" ");
-      const hay = [x.code, x.name, x.chip_verdict, x.lhb_summary, ...(x.reasons||[]), ...(x.seat_tags||[]), seatNames].join(" ").toLowerCase();
+      const hay = [x.code, x.name, x.industry, x.primary_theme, ...(x.concepts||[]), x.chip_verdict, x.lhb_summary, ...(x.reasons||[]), ...(x.seat_tags||[]), seatNames].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
   document.getElementById("lhbFilterCount").textContent = `显示 ${rows.length} / ${(REPORT_DATA.lhb_stocks||[]).length} 只`;
-  document.getElementById("lhbTbody").innerHTML = rows.map(x => `
+  document.getElementById("lhbTbody").innerHTML = rows.map(x => {
+    const lhbConPills = (x.concepts || []).slice(0, 3).map(c =>
+      `<span class="pill pill-blue" style="font-size:10px;padding:1px 4px;margin:1px 2px 0 0;cursor:pointer;" onclick="event.stopPropagation();document.getElementById('lhbSearch').value='${esc(c)}';renderLhbTable();">${esc(c)}</span>`
+    ).join("");
+    return `
     <tr onclick="openLhbOrStockModal('${x.code}')">
-      <td><strong>${esc(x.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(x.code)}</span></td>
+      <td>
+        <div><strong>${esc(x.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(x.code)}</span></div>
+        ${x.industry ? `<div style="font-size:11px;color:var(--text-muted);">${esc(x.industry)}</div>` : ''}
+      </td>
+      <td style="min-width:140px;max-width:200px;">
+        <div style="font-weight:600;font-size:12px;">${esc(x.primary_theme || x.industry || '—')}</div>
+        ${x.primary_theme && x.industry && x.primary_theme !== x.industry ? `<div style="font-size:11px;color:var(--text-muted);">${esc(x.industry)}</div>` : ''}
+        <div style="margin-top:2px;">${lhbConPills}</div>
+      </td>
       <td class="center">${x.is_zt_today ? '<span class="pill pill-up">今日涨停</span>' : '<span class="pill pill-gray">非涨停</span>'}</td>
       <td class="num ${x.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(x.pct_chg)}</td>
       <td class="num ${x.lhb_net_amount >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${fmtYuan(x.lhb_net_amount)}</td>
@@ -1669,7 +1717,8 @@ function renderLhbTable() {
       <td class="proc-cell">${esc(x.lhb_summary)}</td>
       <td style="font-size:11.5px;color:var(--text-muted);max-width:210px;">${esc((x.reasons||[]).join("；"))}</td>
     </tr>
-  `).join("");
+  `;
+  }).join("");
 }
 document.getElementById("lhbSearch").addEventListener("input", renderLhbTable);
 document.getElementById("lhbFilter").addEventListener("change", renderLhbTable);
@@ -1679,7 +1728,7 @@ renderLhbTable();
 document.getElementById("zbTbody").innerHTML = REPORT_DATA.zb_stocks.map(z => `
   <tr style="cursor:default;">
     <td><strong>${esc(z.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(z.code)}</span></td>
-    <td>${esc(z.industry)}</td>
+    <td><span class="pill pill-gray">${esc(z.industry || '其他')}</span></td>
     <td class="num ${z.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(z.pct_chg)}</td>
     <td class="num">${z.close_price.toFixed(2)} / ${z.limit_up_price.toFixed(2)}</td>
     <td class="center">${esc(z.first_seal_time)}</td>
@@ -1694,7 +1743,7 @@ document.getElementById("zbTbody").innerHTML = REPORT_DATA.zb_stocks.map(z => `
 document.getElementById("dtTbody").innerHTML = REPORT_DATA.dt_stocks.map(d => `
   <tr style="cursor:default;">
     <td><strong>${esc(d.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(d.code)}</span></td>
-    <td>${esc(d.industry)}</td>
+    <td><span class="pill pill-gray">${esc(d.industry || '其他')}</span></td>
     <td class="num c-down" style="font-weight:600;">${fmtPct(d.pct_chg)}</td>
     <td class="num">${d.close_price.toFixed(2)}</td>
     <td class="center"><span class="pill ${d.consecutive_dt >= 2 ? 'pill-up' : 'pill-gray'}">${d.consecutive_dt}连跌停</span></td>
@@ -1706,10 +1755,13 @@ document.getElementById("dtTbody").innerHTML = REPORT_DATA.dt_stocks.map(d => `
   </tr>
 `).join("");
 
-document.getElementById("prevTbody").innerHTML = REPORT_DATA.prev_zt_stocks.map(p => `
-  <tr style="cursor:default;">
+document.getElementById("prevTbody").innerHTML = REPORT_DATA.prev_zt_stocks.map(p => {
+  const ztRef = stockByCode[p.code];
+  const clickAttr = ztRef ? `onclick="openStockModal('${p.code}')"` : `style="cursor:default;"`;
+  return `
+  <tr ${clickAttr}>
     <td><strong>${esc(p.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(p.code)}</span></td>
-    <td>${esc(p.industry)}</td>
+    <td><span class="pill pill-gray">${esc(p.industry || '其他')}</span>${ztRef && ztRef.primary_theme ? ' <span class="pill pill-blue" style="font-size:10.5px;">' + esc(ztRef.primary_theme) + '</span>' : ''}</td>
     <td class="center">${p.yesterday_boards}板</td>
     <td class="center">${esc(p.yesterday_seal_time)}</td>
     <td class="num ${p.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${fmtPct(p.pct_chg)}</td>
@@ -1718,7 +1770,8 @@ document.getElementById("prevTbody").innerHTML = REPORT_DATA.prev_zt_stocks.map(
     <td class="num">${p.turnover_rate.toFixed(1)}%</td>
     <td class="center">${esc(p.zt_stats)}</td>
   </tr>
-`).join("");
+`;
+}).join("");
 
 // Modal & Interactive 1-Min SVG Chart
 const modal = document.getElementById("detailModal");
@@ -1756,8 +1809,8 @@ function openLhbOrStockModal(code) {
   const x = lhbByCode[code];
   if (!x) return;
   document.getElementById("mTitle").textContent = `${x.name}（${x.code}）`;
-  document.getElementById("mBadges").innerHTML = `<span class="pill pill-amber">龙虎榜</span> ${verdictPill(x.chip_verdict)}`;
-  document.getElementById("mSub").textContent = `收盘 ${x.close_price.toFixed(2)}（${fmtPct(x.pct_chg)}）｜ 换手 ${x.turnover_rate.toFixed(1)}% ｜ 东财解读：${x.em_explain || '-'}`;
+  document.getElementById("mBadges").innerHTML = `<span class="pill pill-amber">龙虎榜</span> ${x.industry ? '<span class="pill pill-gray">' + esc(x.industry) + '</span> ' : ''}${verdictPill(x.chip_verdict)}`;
+  document.getElementById("mSub").textContent = `${x.industry ? '所属行业：' + x.industry + ' ｜ ' : ''}收盘 ${x.close_price.toFixed(2)}（${fmtPct(x.pct_chg)}）｜ 换手 ${x.turnover_rate.toFixed(1)}% ｜ 东财解读：${x.em_explain || '-'}`;
   document.getElementById("mSummary").innerHTML = `<strong>龙虎榜资金摘要：</strong>${esc(x.lhb_summary)}`;
   const kpis = [
     ["龙虎榜净买", fmtYuan(x.lhb_net_amount), x.lhb_net_amount >= 0 ? "c-up" : "c-down"],
@@ -1775,7 +1828,9 @@ function openLhbOrStockModal(code) {
   fillLhbModalSection(x);
   document.getElementById("mShareholderSection").classList.add("hidden");
   document.getElementById("mTechFinSection").classList.add("hidden");
-  document.getElementById("mConcepts").innerHTML = `<span style="color:var(--text-muted);font-size:12px;">—</span>`;
+  document.getElementById("mConcepts").innerHTML = (x.concepts && x.concepts.length)
+    ? x.concepts.map(c => `<span class="concept-tag">${esc(c)}</span>`).join("")
+    : `<span style="color:var(--text-muted);font-size:12px;">—</span>`;
   document.getElementById("mBiz").textContent = (x.reasons || []).join("；") || "—";
   modal.classList.add("open");
 }

@@ -62,6 +62,7 @@ class LHBStock:
     is_zt_today: bool = False
     primary_theme: str = ""
     industry: str = ""
+    concepts: list[str] = field(default_factory=list)
     inst_net_amount: float = 0.0
     north_net_amount: float = 0.0
     lasa_buy_ratio_pct: float = 0.0
