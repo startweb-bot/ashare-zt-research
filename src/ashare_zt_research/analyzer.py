@@ -930,12 +930,20 @@ def build_daily_report(
             continue
         seen_ma_codes.add(c)
         hot_info = f_hot_map.get(c) or {}
+        zt_ref = next((z for z in zt_stocks if z.code == c), None)
+        ind_str = str(item.get("industry") or (zt_ref.industry if zt_ref else "")).strip()
+        sub_ind_str = str(item.get("sub_industry") or "").strip()
+        raw_c = item.get("concepts") or (zt_ref.concepts if zt_ref else [])
+        clean_c = _filter_concepts(list(raw_c))[:4]
         market_ma_stocks.append(
             MarketMAAlignStock(
                 code=c,
                 name=str(item.get("name") or ""),
                 market=code_to_market(c),
                 board_type=code_to_board_type(c),
+                industry=ind_str,
+                sub_industry=sub_ind_str,
+                concepts=clean_c,
                 close_price=round(_safe_float(item.get("close_price")), 2),
                 pct_chg=round(_safe_float(item.get("pct_chg")), 2),
                 turnover_amount=_safe_float(item.get("turnover_amount") or item.get("est_amount")),
@@ -969,6 +977,9 @@ def build_daily_report(
                     name=s.name,
                     market=s.market,
                     board_type=s.board_type,
+                    industry=s.industry,
+                    sub_industry="",
+                    concepts=list(s.concepts)[:4],
                     close_price=s.close_price,
                     pct_chg=s.pct_chg,
                     turnover_amount=s.turnover_amount,
@@ -998,12 +1009,14 @@ def build_daily_report(
         "三线合一·紧密粘合": 3,
     }
     market_ma_stocks.sort(key=lambda x: (stage_order.get(x.ma_align_stage, 9), -x.quality_score, -x.pct_chg))
+    ma_ind_counts = Counter(x.industry for x in market_ma_stocks if x.industry).most_common(15)
     market_ma_scan_meta = {
         "enabled": bool(ma_raw.get("enabled")),
         "scanned_count": int(ma_raw.get("scanned_count") or 0),
         "total_hits": int(ma_raw.get("total_hits") or len(market_ma_stocks)),
         "displayed_count": len(market_ma_stocks),
         "stage_counts": ma_raw.get("stage_counts") or {},
+        "top_industries": ma_ind_counts,
     }
 
     # 6. Market sentiment KPIs

@@ -794,6 +794,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "代码",
         "名称",
         "板块",
+        "所属行业",
+        "细分行业",
+        "核心概念板块",
         "今日涨停",
         "同花顺热榜",
         "收盘价",
@@ -824,6 +827,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 m.code,
                 m.name,
                 m.board_type,
+                m.industry,
+                m.sub_industry,
+                "、".join(m.concepts[:4]),
                 "是" if m.is_zt_today else "否",
                 f"#{m.fuyao_hot_rank}" if m.fuyao_hot_rank > 0 else "",
                 m.close_price,
@@ -851,9 +857,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i == 24 else "center",
+                horizontal="left" if c_i in (9, 27) else "center",
                 vertical="center",
-                wrap_text=(c_i == 24),
+                wrap_text=(c_i in (9, 27)),
             )
         if m.ma_align_stage == "四线合一·刚突破":
             ws_ma.cell(row=r_i, column=3).font = RED_FONT
@@ -862,15 +868,15 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             ws_ma.cell(row=r_i, column=3).font = AMBER_FONT
             ws_ma.cell(row=r_i, column=3).fill = AMBER_BG
         if m.is_zt_today:
-            ws_ma.cell(row=r_i, column=7).font = RED_FONT
-            ws_ma.cell(row=r_i, column=7).fill = RED_BG
-        ws_ma.cell(row=r_i, column=10).font = RED_FONT if m.pct_chg >= 0 else GREEN_FONT
+            ws_ma.cell(row=r_i, column=10).font = RED_FONT
+            ws_ma.cell(row=r_i, column=10).fill = RED_BG
+        ws_ma.cell(row=r_i, column=13).font = RED_FONT if m.pct_chg >= 0 else GREEN_FONT
 
     ws_ma.freeze_panes = "F2"
     ws_ma.auto_filter.ref = f"A1:{get_column_letter(len(ma_headers))}{len(report.market_ma_align_stocks) + 1}"
     _apply_table_widths(
         ws_ma,
-        [6, 11, 16, 10, 12, 10, 9, 11, 10, 11, 9, 11, 11, 12, 13, 10, 11, 10, 12, 9, 9, 9, 9, 48],
+        [6, 11, 16, 10, 12, 10, 13, 14, 28, 9, 11, 10, 11, 9, 11, 11, 12, 13, 10, 11, 10, 12, 9, 9, 9, 9, 48],
     )
 
     wb.save(out)

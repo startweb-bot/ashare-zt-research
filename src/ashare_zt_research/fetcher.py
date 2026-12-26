@@ -1386,7 +1386,13 @@ class AShareFetcher:
         """
         cache_path = self._day_cache_dir(date_yyyymmdd) / "market_ma_scan.json"
         cached = self._read_json_cache(cache_path)
-        if cached is not None and isinstance(cached, dict) and cached.get("scanned_count", 0) > 0 and cached.get("items"):
+        if (
+            cached is not None
+            and isinstance(cached, dict)
+            and cached.get("scanned_count", 0) > 0
+            and cached.get("items")
+            and "industry" in cached["items"][0]
+        ):
             return cached
 
         # Date-safety guard: Stage 1 uses live qt.gtimg.cn snapshot, so run only for latest closed trading day
@@ -1543,6 +1549,21 @@ class AShareFetcher:
         for st, limit in caps.items():
             grp = sorted(by_stage[st], key=lambda x: (-x["quality_score"], -x["pct_chg"], -x["turnover_amount"]))
             selected.extend(grp[:limit])
+
+        # Stage 3: Concurrently enrich selected candidates (~140-200) with F10 industry & precise concepts (~3-4s)
+        if selected:
+            def _enrich_concepts(c: str) -> tuple[str, dict[str, Any]]:
+                return c, self.fetch_stock_concepts(c, date_yyyymmdd)
+
+            c_info_map: dict[str, dict[str, Any]] = {}
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for c, info in pool.map(lambda it: _enrich_concepts(it["code"]), selected):
+                    c_info_map[c] = info
+            for x in selected:
+                ci = c_info_map.get(x["code"]) or {}
+                x["industry"] = str(ci.get("industry") or "")
+                x["sub_industry"] = str(ci.get("sub_industry") or "")
+                x["concepts"] = list(ci.get("concepts") or [])[:6]
 
         payload = {
             "enabled": True,
@@ -1702,35 +1723,51 @@ class AShareFetcher:
         return fa_map
 
     def fetch_stock_concepts(self, code: str, date_yyyymmdd: str) -> dict[str, Any]:
-        """Fetch precise concept tags & main business description from Eastmoney F10."""
+        """Fetch precise concept tags, industry hierarchy & main business from Eastmoney F10."""
         c = str(code).zfill(6)
         cache_path = self._day_cache_dir(date_yyyymmdd) / "concepts" / f"{c}.json"
         cached = self._read_json_cache(cache_path)
-        if cached is not None:
+        if cached is not None and isinstance(cached, dict) and "industry" in cached:
             return cached
 
         market = code_to_market(c)
         em_code = f"{market}{c}"
         url = "https://emweb.securities.eastmoney.com/PC_HSF10/CoreConception/PageAjax"
-        result: dict[str, Any] = {"code": c, "concepts": [], "all_boards": [], "main_business": ""}
+        result: dict[str, Any] = {
+            "code": c,
+            "industry": "",
+            "sub_industry": "",
+            "concepts": [],
+            "all_boards": [],
+            "main_business": "",
+        }
 
         for attempt in range(2):
             try:
                 if self.request_delay > 0:
-                    time.sleep(self.request_delay)
+                    time.sleep(min(self.request_delay, 0.08))
                 r = self._session.get(url, params={"code": em_code}, timeout=self.timeout)
                 r.raise_for_status()
                 data = r.json()
                 ssbk = data.get("ssbk") or []
                 precise_concepts: list[str] = []
                 all_boards: list[str] = []
+                rank_boards: dict[int, str] = {}
                 for item in ssbk:
                     name = str(item.get("BOARD_NAME") or "").strip()
                     if not name:
                         continue
                     all_boards.append(name)
+                    rk = item.get("BOARD_RANK")
+                    if rk in (1, 2, 3) and rk not in rank_boards:
+                        rank_boards[int(rk)] = name
                     if str(item.get("IS_PRECISE")) == "1":
                         precise_concepts.append(name)
+
+                ind_l1 = rank_boards.get(1, "")
+                ind_sub = rank_boards.get(3) or rank_boards.get(2) or ""
+                if ind_sub == ind_l1:
+                    ind_sub = ""
 
                 main_biz = ""
                 for item in data.get("hxtc") or []:
@@ -1748,6 +1785,8 @@ class AShareFetcher:
 
                 result = {
                     "code": c,
+                    "industry": ind_l1,
+                    "sub_industry": ind_sub,
                     "concepts": precise_concepts,
                     "all_boards": all_boards,
                     "main_business": main_biz,

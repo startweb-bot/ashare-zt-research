@@ -436,7 +436,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="panel">
       <div class="panel-title">全市场四线/三线合一精选明细 <small>点击今日涨停股可直接弹窗看 1 分钟分时；已过滤成交额过低的僵尸票</small></div>
       <div class="filter-bar">
-        <input type="text" id="maScanSearch" placeholder="搜索代码 / 名称 / 形态 / 说明..." />
+        <input type="text" id="maScanSearch" placeholder="搜索代码 / 名称 / 行业 / 概念 / 形态..." />
         <select id="maScanStageFilter">
           <option value="">全部形态分级</option>
           <option value="all_4">仅四线合一（突破+粘合）</option>
@@ -445,6 +445,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <option value="四线合一·紧密粘合">四线合一·紧密粘合</option>
           <option value="三线合一·刚突破">三线合一·刚突破</option>
           <option value="三线合一·紧密粘合">三线合一·紧密粘合</option>
+        </select>
+        <select id="maScanIndustryFilter">
+          <option value="">全部所属行业</option>
         </select>
         <select id="maScanTypeFilter">
           <option value="">全部状态（涨停 + 非涨停）</option>
@@ -469,6 +472,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <th class="center">质量分</th>
               <th class="center">均线合一形态</th>
               <th class="center">股票</th>
+              <th>所属行业 / 核心概念板块</th>
               <th class="num">当日涨幅</th>
               <th class="num">收盘价</th>
               <th class="center">当前离散 / 突破前最紧</th>
@@ -1384,6 +1388,7 @@ function renderMarketMaScanSummary() {
       const clickAttr = x.is_zt_today ? `onclick="openStockModal('${x.code}')"` : `onclick="document.getElementById('maScanSearch').value='${esc(x.code)}';renderMarketMaScanTable();"`;
       return `<div class="stock-chip" ${clickAttr} title="${esc(x.ma_align_note||'')}">
         <span class="nm">${esc(x.name)}</span>
+        ${x.industry ? '<span class="pill pill-gray" style="font-size:10px;padding:1px 4px;">' + esc(x.industry) + '</span>' : ''}
         ${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}
         ${x.fuyao_hot_rank > 0 ? '<span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}
         <span class="meta">${fmtPct(x.pct_chg)} · 离散${Number(sp).toFixed(1)}% · 量${Number(x.vol_ratio_5d||1).toFixed(1)}x</span>
@@ -1402,6 +1407,7 @@ function renderMarketMaScanSummary() {
 function renderMarketMaScanTable() {
   const q = (document.getElementById("maScanSearch").value || "").trim().toLowerCase();
   const sf = document.getElementById("maScanStageFilter").value;
+  const indf = (document.getElementById("maScanIndustryFilter") || {}).value || "";
   const tf = document.getElementById("maScanTypeFilter").value;
   const sk = document.getElementById("maScanSortSelect").value;
   const all = REPORT_DATA.market_ma_align_stocks || [];
@@ -1409,12 +1415,13 @@ function renderMarketMaScanTable() {
     if (sf === "all_4" && !(x.ma_align_stage || "").startsWith("四线")) return false;
     if (sf === "all_3" && !(x.ma_align_stage || "").startsWith("三线")) return false;
     if (sf && sf !== "all_4" && sf !== "all_3" && x.ma_align_stage !== sf) return false;
+    if (indf && x.industry !== indf) return false;
     if (tf === "non_zt" && x.is_zt_today) return false;
     if (tf === "zt_only" && !x.is_zt_today) return false;
     if (tf === "pierce" && !x.pierce_lines) return false;
     if (tf === "hot" && !(x.fuyao_hot_rank > 0)) return false;
     if (q) {
-      const hay = [x.code, x.name, x.board_type, x.ma_align_stage, x.ma_align_note].join(" ").toLowerCase();
+      const hay = [x.code, x.name, x.board_type, x.industry, x.sub_industry, ...(x.concepts||[]), x.ma_align_stage, x.ma_align_note].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1432,12 +1439,20 @@ function renderMarketMaScanTable() {
     const is4 = (x.ma_align_stage || "").startsWith("四线");
     const curSp = is4 ? x.ma4_spread_pct : x.ma3_spread_pct;
     const trClick = x.is_zt_today ? `onclick="openStockModal('${x.code}')"` : `style="cursor:default;"`;
+    const indLabel = x.industry ? (x.sub_industry ? `${x.industry} · ${x.sub_industry}` : x.industry) : "—";
+    const cPills = (x.concepts || []).slice(0, 3).map(c =>
+      `<span class="pill pill-blue" style="font-size:10px;padding:1px 5px;margin:1px 2px 0 0;cursor:pointer;" onclick="event.stopPropagation();document.getElementById('maScanSearch').value='${esc(c)}';renderMarketMaScanTable();">${esc(c)}</span>`
+    ).join("");
     return `<tr ${trClick}>
       <td class="center"><strong style="font-size:14.5px;" class="${x.quality_score >= 75 ? 'c-up' : 'c-blue'}">${Number(x.quality_score||0).toFixed(0)}</strong></td>
       <td class="center">${maAlignPill(x.ma_align_stage)}</td>
       <td class="center">
         <div style="font-weight:700;">${esc(x.name)}${x.is_zt_today ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}${x.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}${x.pierce_lines ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">穿线</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(x.code)} · ${esc(x.board_type)}</div>
+      </td>
+      <td style="min-width:165px;max-width:220px;">
+        <div style="font-weight:600;font-size:12px;">${esc(indLabel)}</div>
+        <div style="margin-top:2px;">${cPills}</div>
       </td>
       <td class="num ${x.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${fmtPct(x.pct_chg)}</td>
       <td class="num">${Number(x.close_price||0).toFixed(2)}</td>
@@ -1456,7 +1471,24 @@ function renderMarketMaScanTable() {
     </tr>`;
   }).join("");
 }
-["maScanSearch", "maScanStageFilter", "maScanTypeFilter", "maScanSortSelect"].forEach(id => {
+const maIndSel = document.getElementById("maScanIndustryFilter");
+if (maIndSel) {
+  const indPairs = (REPORT_DATA.market_ma_scan_meta || {}).top_industries || [];
+  const seenInd = new Set();
+  indPairs.forEach(([ind, cnt]) => {
+    if (!ind || seenInd.has(ind)) return;
+    seenInd.add(ind);
+    const opt = document.createElement("option");
+    opt.value = ind; opt.textContent = `${ind} (${cnt}只)`; maIndSel.appendChild(opt);
+  });
+  (REPORT_DATA.market_ma_align_stocks || []).forEach(x => {
+    if (!x.industry || seenInd.has(x.industry)) return;
+    seenInd.add(x.industry);
+    const opt = document.createElement("option");
+    opt.value = x.industry; opt.textContent = x.industry; maIndSel.appendChild(opt);
+  });
+}
+["maScanSearch", "maScanStageFilter", "maScanIndustryFilter", "maScanTypeFilter", "maScanSortSelect"].forEach(id => {
   const el = document.getElementById(id);
   if (el) {
     el.addEventListener("input", renderMarketMaScanTable);
