@@ -1178,11 +1178,219 @@ class AShareFetcher:
     # ------------------------------------------------------------------
     # 1. Broad Market Overview: Major Indices & SH+SZ Total Turnover (Tencent)
     # ------------------------------------------------------------------
+    def _fetch_market_intraday_trend(self, date_dash: str) -> dict[str, Any]:
+        """Fetch 5-min intraday trends for 4 major indices + SH+SZ real-time turnover vs prev day."""
+        url = "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
+        syms = ("sh000001", "sz399106", "sz399001", "sz399006", "sh000688")
+        raw_by_sym: dict[str, list[dict[str, Any]]] = {}
+
+        def _get_one(sym: str) -> tuple[str, list[dict[str, Any]]]:
+            try:
+                r = self._session.get(
+                    url,
+                    params={"symbol": sym, "scale": "5", "ma": "no", "datalen": "240"},
+                    timeout=self.timeout,
+                )
+                r.raise_for_status()
+                data = r.json()
+                return sym, data if isinstance(data, list) else []
+            except Exception:
+                return sym, []
+
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            for sym, rows in pool.map(_get_one, syms):
+                raw_by_sym[sym] = rows
+
+        sh_rows = raw_by_sym.get("sh000001") or []
+        if not sh_rows:
+            return {"enabled": False}
+
+        dates_avail = sorted({str(x.get("day", ""))[:10] for x in sh_rows if str(x.get("day", ""))[:10] <= date_dash})
+        if not dates_avail or dates_avail[-1] != date_dash:
+            return {"enabled": False}
+        prev_date = dates_avail[-2] if len(dates_avail) >= 2 else ""
+
+        def _index_day_map(sym: str, target_d: str) -> dict[str, dict[str, float]]:
+            out: dict[str, dict[str, float]] = {}
+            for x in raw_by_sym.get(sym) or []:
+                day_s = str(x.get("day", ""))
+                if day_s[:10] != target_d:
+                    continue
+                hhmm = day_s[11:16]
+                out[hhmm] = {
+                    "open": float(x.get("open") or 0.0),
+                    "close": float(x.get("close") or 0.0),
+                    "amount": float(x.get("amount") or 0.0),
+                }
+            return out
+
+        def _prev_close(sym: str, today_map: dict[str, dict[str, float]]) -> float:
+            if prev_date:
+                pm = _index_day_map(sym, prev_date)
+                if pm:
+                    last_t = sorted(pm.keys())[-1]
+                    if pm[last_t]["close"] > 0:
+                        return pm[last_t]["close"]
+            if today_map:
+                first_t = sorted(today_map.keys())[0]
+                return today_map[first_t]["open"] or today_map[first_t]["close"]
+            return 0.0
+
+        sh_today = _index_day_map("sh000001", date_dash)
+        sz_all_today = _index_day_map("sz399106", date_dash)
+        sh_prev = _index_day_map("sh000001", prev_date) if prev_date else {}
+        sz_all_prev = _index_day_map("sz399106", prev_date) if prev_date else {}
+
+        times = sorted(sh_today.keys())
+        if len(times) < 6:
+            return {"enabled": False}
+
+        series: dict[str, list[dict[str, float]]] = {}
+        for sym in ("sh000001", "sz399001", "sz399006", "sh000688"):
+            tm = _index_day_map(sym, date_dash)
+            pc = _prev_close(sym, tm)
+            pts: list[dict[str, float]] = []
+            last_cl = pc
+            for t in times:
+                bar = tm.get(t)
+                cl = bar["close"] if (bar and bar["close"] > 0) else last_cl
+                last_cl = cl
+                pct = round((cl - pc) / pc * 100.0, 2) if pc > 0 else 0.0
+                pts.append({"close": round(cl, 2), "pct": pct})
+            series[sym] = pts
+
+        bars: list[dict[str, Any]] = []
+        cum_now = 0.0
+        cum_prev = 0.0
+        for idx, t in enumerate(times):
+            sh_b = sh_today.get(t) or {}
+            sz_b = sz_all_today.get(t) or {}
+            amt_yi = round((sh_b.get("amount", 0.0) + sz_b.get("amount", 0.0)) / 1e8, 2)
+            psh_b = sh_prev.get(t) or {}
+            psz_b = sz_all_prev.get(t) or {}
+            prev_amt_yi = round((psh_b.get("amount", 0.0) + psz_b.get("amount", 0.0)) / 1e8, 2)
+            delta_yi = round(amt_yi - prev_amt_yi, 2) if prev_amt_yi > 0 else 0.0
+            cum_now = round(cum_now + amt_yi, 2)
+            cum_prev = round(cum_prev + prev_amt_yi, 2)
+            cum_delta = round(cum_now - cum_prev, 2) if cum_prev > 0 else 0.0
+            cum_delta_pct = round(cum_delta / cum_prev * 100.0, 2) if cum_prev > 0 else 0.0
+            surge_ratio = round(amt_yi / prev_amt_yi, 2) if prev_amt_yi > 0 else 1.0
+            # Significant volume surge vs yesterday's exact same 5-min slot
+            is_surge = bool(prev_amt_yi > 0 and delta_yi >= 15.0 and surge_ratio >= 1.15)
+            sh_up = bool(sh_b.get("close", 0.0) >= sh_b.get("open", 0.0))
+            bars.append(
+                {
+                    "time": t,
+                    "amt_yi": amt_yi,
+                    "prev_amt_yi": prev_amt_yi,
+                    "delta_yi": delta_yi,
+                    "cum_amt_yi": cum_now,
+                    "prev_cum_amt_yi": cum_prev,
+                    "cum_delta_yi": cum_delta,
+                    "cum_delta_pct": cum_delta_pct,
+                    "surge_ratio": surge_ratio,
+                    "is_surge": is_surge,
+                    "sh_up": sh_up,
+                }
+            )
+
+        # Volume inflection & session breakdown analysis
+        surge_bars = [b for b in bars if b["is_surge"]]
+        first_surge_time = surge_bars[0]["time"] if surge_bars else ""
+        # Detect cumulative turn from shrink -> expand (or opening expand)
+        cum_turn_time = ""
+        cum_turn_note = ""
+        if prev_date and bars:
+            neg_seen = False
+            for i, b in enumerate(bars):
+                if b["cum_delta_yi"] < -20.0:
+                    neg_seen = True
+                elif neg_seen and b["cum_delta_yi"] > 0:
+                    # Confirm sustained turn (stays positive at least 2 of next 3 bars or close positive)
+                    tail = bars[i : i + 3]
+                    if sum(1 for tb in tail if tb["cum_delta_yi"] > 0) >= min(2, len(tail)):
+                        cum_turn_time = b["time"]
+                        cum_turn_note = f"{b['time']} 起累计由缩转放"
+                        break
+            if not cum_turn_time:
+                if bars[0]["delta_yi"] >= 20.0 and bars[-1]["cum_delta_yi"] > 0:
+                    cum_turn_time = bars[0]["time"]
+                    cum_turn_note = f"开盘({bars[0]['time']})即放量领先"
+                elif bars[-1]["cum_delta_yi"] > 0 and first_surge_time:
+                    cum_turn_time = first_surge_time
+                    cum_turn_note = f"{first_surge_time} 起显著放量"
+                elif bars[-1]["cum_delta_yi"] < 0 and first_surge_time:
+                    cum_turn_time = first_surge_time
+                    cum_turn_note = f"全天缩量（仅 {first_surge_time} 局部脉冲放量）"
+                else:
+                    cum_turn_note = "全天温和缩量"
+
+        # Strongest 15-min (3-bar) rolling volume-expansion window vs yesterday
+        best_win_delta = -1e9
+        best_win_label = ""
+        best_win_pct = 0.0
+        for i in range(len(bars) - 2):
+            w_now = sum(bars[j]["amt_yi"] for j in range(i, i + 3))
+            w_prev = sum(bars[j]["prev_amt_yi"] for j in range(i, i + 3))
+            w_del = w_now - w_prev
+            if w_prev > 0 and w_del > best_win_delta:
+                best_win_delta = w_del
+                best_win_pct = round(w_del / w_prev * 100.0, 1)
+                best_win_label = f"{bars[i]['time']}~{bars[i + 2]['time']}"
+
+        peak_bar = max(bars, key=lambda b: b["amt_yi"])
+
+        # 4 intraday session breakdown
+        sess_defs = [
+            ("早盘前30分", "09:30", "10:00"),
+            ("上午盘", "10:01", "11:30"),
+            ("午后盘", "13:00", "14:30"),
+            ("尾盘30分", "14:31", "15:00"),
+        ]
+        sessions: list[dict[str, Any]] = []
+        for lbl, t0, t1 in sess_defs:
+            sub = [b for b in bars if t0 <= b["time"] <= t1]
+            s_now = round(sum(b["amt_yi"] for b in sub), 1)
+            s_prev = round(sum(b["prev_amt_yi"] for b in sub), 1)
+            s_del = round(s_now - s_prev, 1) if s_prev > 0 else 0.0
+            s_pct = round(s_del / s_prev * 100.0, 1) if s_prev > 0 else 0.0
+            sessions.append(
+                {
+                    "label": lbl,
+                    "now_yi": s_now,
+                    "prev_yi": s_prev,
+                    "delta_yi": s_del,
+                    "delta_pct": s_pct,
+                }
+            )
+
+        return {
+            "enabled": True,
+            "trade_date": date_dash,
+            "prev_date": prev_date,
+            "bar_interval": "5分钟",
+            "times": times,
+            "series": series,
+            "bars": bars,
+            "volume_analysis": {
+                "first_surge_time": first_surge_time,
+                "surge_bar_count": len(surge_bars),
+                "cum_turn_time": cum_turn_time,
+                "cum_turn_note": cum_turn_note,
+                "strongest_15m_window": best_win_label if best_win_delta > 0 else "",
+                "strongest_15m_delta_yi": round(best_win_delta, 1) if best_win_delta > 0 else 0.0,
+                "strongest_15m_delta_pct": best_win_pct if best_win_delta > 0 else 0.0,
+                "peak_bar_time": peak_bar["time"],
+                "peak_bar_yi": peak_bar["amt_yi"],
+                "sessions": sessions,
+            },
+        }
+
     def fetch_market_overview(self, date_yyyymmdd: str) -> dict[str, Any]:
-        """Fetch major A-share indices (SH/SZ/CYB/STAR50) and SH+SZ total market turnover."""
+        """Fetch major A-share indices (SH/SZ/CYB/STAR50), SH+SZ turnover & 5-min intraday trend."""
         cache_path = self._day_cache_dir(date_yyyymmdd) / "market_overview.json"
         cached = self._read_json_cache(cache_path)
-        if cached is not None and isinstance(cached, dict):
+        if cached is not None and isinstance(cached, dict) and "intraday_trend" in cached:
             return cached
 
         date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -1236,12 +1444,14 @@ class AShareFetcher:
 
         delta = sh_sz_amt - sh_sz_prev
         delta_pct = round(delta / sh_sz_prev * 100.0, 2) if sh_sz_prev > 0 else 0.0
+        intraday_trend = self._fetch_market_intraday_trend(date_dash)
         result = {
             "indices": indices,
             "total_market_amount": round(sh_sz_amt, 2),
             "prev_market_amount": round(sh_sz_prev, 2),
             "amount_delta": round(delta, 2),
             "amount_delta_pct": delta_pct,
+            "intraday_trend": intraday_trend,
         }
         if indices:
             self._write_json_cache(cache_path, result)

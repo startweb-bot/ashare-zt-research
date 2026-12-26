@@ -1115,6 +1115,7 @@ def build_daily_report(
         prev_market_amount=_safe_float(mo_raw.get("prev_market_amount")),
         amount_delta=_safe_float(mo_raw.get("amount_delta")),
         amount_delta_pct=round(_safe_float(mo_raw.get("amount_delta_pct")), 2),
+        intraday_trend=mo_raw.get("intraday_trend") or {},
     )
 
     return DailyResearchReport(

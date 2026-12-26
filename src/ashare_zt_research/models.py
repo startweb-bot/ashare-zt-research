@@ -158,6 +158,7 @@ class MarketOverview:
     prev_market_amount: float = 0.0  # 昨日沪深两市总成交额 (元)
     amount_delta: float = 0.0  # 较昨日放缩量 (元)
     amount_delta_pct: float = 0.0  # 较昨日放缩量 (%)
+    intraday_trend: dict[str, Any] = field(default_factory=dict)  # 四大指数5分钟分时趋势 + 沪深实时成交额与放量拐点
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

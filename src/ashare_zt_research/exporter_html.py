@@ -294,6 +294,28 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     border: 1px solid var(--border); cursor: pointer;
   }
   .concept-tag:hover { border-color: var(--blue); color: var(--blue); }
+  .mkt-chart-wrap {
+    margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);
+  }
+  .mkt-insight-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px; margin-bottom: 8px;
+  }
+  .mkt-idx-btn {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted);
+    padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 600; cursor: pointer;
+    white-space: nowrap; transition: all .15s;
+  }
+  .mkt-idx-btn.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .mkt-svg-box {
+    position: relative; background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 10px 4px;
+  }
+  .mkt-tooltip {
+    position: absolute; pointer-events: none; background: rgba(15, 23, 42, 0.94); color: #f8fafc;
+    padding: 8px 11px; border-radius: 8px; font-size: 11.5px; line-height: 1.55;
+    display: none; z-index: 20; white-space: nowrap; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -320,24 +342,40 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- Market Benchmark Strip -->
+  <!-- Market Benchmark Strip + Interactive Intraday Index & Volume-Surge Chart -->
   {% if market_overview.indices %}
-  <div class="panel" style="padding:11px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:18px;">
-      {% for ix in market_overview.indices %}
-      <div style="display:flex;align-items:baseline;gap:6px;">
-        <span style="font-size:12.5px;color:var(--text-muted);font-weight:600;">{{ ix.name }}</span>
-        <strong style="font-size:15px;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%.2f"|format(ix.close) }}</strong>
-        <span style="font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%+.2f"|format(ix.pct_chg) }}%</span>
+  <div class="panel" style="padding:12px 16px;margin-bottom:14px;">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:18px;">
+        {% for ix in market_overview.indices %}
+        <div style="display:flex;align-items:baseline;gap:6px;">
+          <span style="font-size:12.5px;color:var(--text-muted);font-weight:600;">{{ ix.name }}</span>
+          <strong style="font-size:15px;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%.2f"|format(ix.close) }}</strong>
+          <span style="font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%+.2f"|format(ix.pct_chg) }}%</span>
+        </div>
+        {% endfor %}
       </div>
-      {% endfor %}
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        {% if market_overview.total_market_amount > 0 %}
+        <div style="font-size:12.5px;color:var(--text-muted);">
+          沪深总成交 <strong style="color:var(--text);font-size:14px;">{{ market_amount_str }}</strong>
+          <span class="{{ 'c-up' if market_overview.amount_delta >= 0 else 'c-down' }}" style="font-weight:600;margin-left:4px;">({{ market_delta_str }})</span>
+        </div>
+        {% endif %}
+        <button type="button" class="mkt-idx-btn" id="mktChartToggleBtn" style="display:none;">📉 收起趋势与放量图</button>
+      </div>
     </div>
-    {% if market_overview.total_market_amount > 0 %}
-    <div style="font-size:12.5px;color:var(--text-muted);">
-      沪深总成交 <strong style="color:var(--text);font-size:14px;">{{ market_amount_str }}</strong>
-      <span class="{{ 'c-up' if market_overview.amount_delta >= 0 else 'c-down' }}" style="font-weight:600;margin-left:4px;">({{ market_delta_str }})</span>
+    <div id="mktChartWrap" class="mkt-chart-wrap hidden">
+      <div class="mkt-insight-bar">
+        <div id="mktVolumeInsights" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"></div>
+        <div id="mktIdxSelector" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"></div>
+      </div>
+      <div class="mkt-svg-box">
+        <div id="mktChartLegend" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:11px;color:var(--text-muted);margin-bottom:4px;"></div>
+        <div id="mktChartSvgWrap" style="position:relative;"></div>
+        <div class="mkt-tooltip" id="mktTooltip"></div>
+      </div>
     </div>
-    {% endif %}
   </div>
   {% endif %}
 
@@ -988,6 +1026,297 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     });
   });
 });
+
+// Interactive Top Market Index Trend + Real-Time Volume Surge Chart
+let mktFocusSym = "all";
+const MKT_INDEX_META = [
+  { sym: "sh000001", name: "上证指数", color: "#dc2626" },
+  { sym: "sz399001", name: "深证成指", color: "#2563eb" },
+  { sym: "sz399006", name: "创业板指", color: "#d97706" },
+  { sym: "sh000688", name: "科创50", color: "#7c3aed" },
+];
+
+function initMarketIntradayChart() {
+  const tr = (REPORT_DATA.market_overview || {}).intraday_trend || {};
+  const wrap = document.getElementById("mktChartWrap");
+  const toggleBtn = document.getElementById("mktChartToggleBtn");
+  if (!wrap || !tr.enabled || !(tr.bars || []).length) return;
+
+  wrap.classList.remove("hidden");
+  if (toggleBtn) {
+    toggleBtn.style.display = "inline-flex";
+    toggleBtn.addEventListener("click", () => {
+      const hidden = wrap.classList.toggle("hidden");
+      toggleBtn.textContent = hidden ? "📈 展开趋势与放量图" : "📉 收起趋势与放量图";
+    });
+  }
+
+  // Render Volume Surge Insights & 4-Session Breakdown
+  const va = tr.volume_analysis || {};
+  const insEl = document.getElementById("mktVolumeInsights");
+  if (insEl) {
+    const sessPills = (va.sessions || []).map(ss => {
+      const sign = ss.delta_yi >= 0 ? "+" : "";
+      const cls = ss.delta_yi >= 20 ? "pill-up" : (ss.delta_yi <= -20 ? "pill-gray" : "pill-gray");
+      const sty = ss.delta_yi <= -20 ? "color:var(--down);" : "";
+      return `<span class="pill ${cls}" style="font-size:10.5px;${sty}" title="${esc(ss.label)}：今日${ss.now_yi}亿 vs 昨日${ss.prev_yi}亿">${esc(ss.label)} ${sign}${Number(ss.delta_yi).toFixed(0)}亿 (${sign}${Number(ss.delta_pct).toFixed(0)}%)</span>`;
+    }).join("");
+    const turnPill = va.cum_turn_note
+      ? `<span class="pill ${va.cum_turn_note.includes('放量') || va.cum_turn_note.includes('转放') ? 'pill-up' : 'pill-amber'}">🔥 ${esc(va.cum_turn_note)}</span>`
+      : "";
+    const winPill = va.strongest_15m_window && va.strongest_15m_delta_yi > 0
+      ? `<span class="pill pill-amber">⚡ 最强放量段 ${esc(va.strongest_15m_window)} (+${Number(va.strongest_15m_delta_yi).toFixed(0)}亿 / +${Number(va.strongest_15m_delta_pct).toFixed(0)}%)</span>`
+      : "";
+    insEl.innerHTML = `${turnPill}${winPill}${sessPills}`;
+  }
+
+  // Render Index Focus Selector Buttons
+  const selEl = document.getElementById("mktIdxSelector");
+  if (selEl) {
+    const btns = [{ sym: "all", name: "四指叠加" }, ...MKT_INDEX_META];
+    const renderBtns = () => {
+      selEl.innerHTML = btns.map(b =>
+        `<button type="button" class="mkt-idx-btn ${mktFocusSym === b.sym ? 'active' : ''}" data-sym="${b.sym}">${esc(b.name)}</button>`
+      ).join("");
+      selEl.querySelectorAll("button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          mktFocusSym = btn.dataset.sym;
+          renderBtns();
+          renderMarketIntradaySvg();
+        });
+      });
+    };
+    renderBtns();
+  }
+
+  renderMarketIntradaySvg();
+}
+
+function renderMarketIntradaySvg() {
+  const tr = (REPORT_DATA.market_overview || {}).intraday_trend || {};
+  const bars = tr.bars || [];
+  const times = tr.times || [];
+  const series = tr.series || {};
+  const va = tr.volume_analysis || {};
+  const svgWrap = document.getElementById("mktChartSvgWrap");
+  const tooltip = document.getElementById("mktTooltip");
+  const legendEl = document.getElementById("mktChartLegend");
+  if (!svgWrap || !bars.length) return;
+
+  const activeMeta = mktFocusSym === "all"
+    ? MKT_INDEX_META
+    : MKT_INDEX_META.filter(m => m.sym === mktFocusSym);
+
+  if (legendEl) {
+    const lineLegend = activeMeta.map(m => {
+      const pts = series[m.sym] || [];
+      const lastPct = pts.length ? pts[pts.length - 1].pct : 0;
+      return `<span style="display:inline-flex;align-items:center;gap:4px;"><span style="display:inline-block;width:12px;height:2.5px;background:${m.color};border-radius:2px;"></span><strong style="color:var(--text);">${esc(m.name)}</strong><span class="${lastPct >= 0 ? 'c-up' : 'c-down'}">${fmtPct(lastPct)}</span></span>`;
+    }).join("");
+    legendEl.innerHTML = `
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">${lineLegend}</div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span>柱状图：沪深两市 5 分钟实时成交额(亿)</span>
+        <span style="display:inline-flex;align-items:center;gap:4px;"><span style="display:inline-block;width:14px;border-top:1.8px dashed #64748b;"></span>昨日(${esc(tr.prev_date || '-')})同段成交</span>
+        <span>🔴红点 = 较昨放量≥15%</span>
+      </div>
+    `;
+  }
+
+  const W = 1160, H = 276;
+  const pL = 52, pR = 54, pT = 14;
+  const topH = 132;     // Upper pane: 14 .. 146
+  const gapH = 18;      // Gap: 146 .. 164
+  const botTop = pT + topH + gapH; // 164
+  const botH = 88;      // Lower pane: 164 .. 252
+  const plotW = W - pL - pR;
+  const n = bars.length;
+
+  const allPcts = [0];
+  activeMeta.forEach(m => (series[m.sym] || []).forEach(pt => allPcts.push(pt.pct)));
+  let minP = Math.min(...allPcts);
+  let maxP = Math.max(...allPcts);
+  const padP = Math.max(0.25, (maxP - minP) * 0.12);
+  minP -= padP; maxP += padP;
+  const spanP = Math.max(0.5, maxP - minP);
+
+  // Cap volume Y-axis against the 09:35 opening auction spike so intraday 09:40~15:00 bars stay tall & legible
+  const nonOpenVols = bars.slice(1).flatMap(b => [b.amt_yi || 0, b.prev_amt_yi || 0]);
+  const rawMaxVol = Math.max(10, ...bars.map(b => Math.max(b.amt_yi || 0, b.prev_amt_yi || 0)));
+  const intradayMaxVol = Math.max(10, ...nonOpenVols);
+  const volCapped = rawMaxVol > intradayMaxVol * 1.45;
+  const maxVol = (volCapped ? intradayMaxVol * 1.22 : rawMaxVol * 1.12);
+
+  const xAt = (i) => pL + ((i + 0.5) / n) * plotW;
+  const yPct = (p) => pT + topH - ((p - minP) / spanP) * topH;
+  const yVol = (v) => botTop + botH - (Math.min(Math.max(0, v), maxVol) / maxVol) * botH;
+
+  // Grid lines for upper pane
+  const yZero = yPct(0);
+  const midHigh = (maxP + 0) / 2;
+  const midLow = (minP + 0) / 2;
+  const pctTicks = [maxP, 0, minP];
+  if (Math.abs(maxP) > 0.8) pctTicks.push(midHigh);
+  if (Math.abs(minP) > 0.8) pctTicks.push(midLow);
+  const pctGridSvg = pctTicks.map(v => {
+    const y = yPct(v);
+    const isZero = Math.abs(v) < 1e-6;
+    return `
+      <line x1="${pL}" y1="${y.toFixed(1)}" x2="${W - pR}" y2="${y.toFixed(1)}"
+        stroke="${isZero ? '#94a3b8' : 'var(--border)'}" stroke-width="${isZero ? '1.1' : '0.8'}"
+        stroke-dasharray="${isZero ? '4,3' : '2,3'}"/>
+      <text x="${pL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10"
+        fill="${v > 0.01 ? 'var(--up)' : (v < -0.01 ? 'var(--down)' : 'var(--text-muted)')}">${v >= 0 ? '+' : ''}${v.toFixed(1)}%</text>
+    `;
+  }).join("");
+
+  // Midday separator (between 11:30 and 13:05)
+  const midIdx = times.findIndex(t => t >= "13:00");
+  const midLineSvg = midIdx > 0 ? (() => {
+    const mx = (xAt(midIdx - 1) + xAt(midIdx)) / 2;
+    return `<line x1="${mx.toFixed(1)}" y1="${pT}" x2="${mx.toFixed(1)}" y2="${botTop + botH}" stroke="var(--border)" stroke-dasharray="3,3" stroke-width="1"/>
+      <text x="${mx.toFixed(1)}" y="${(botTop - 5).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="var(--text-muted)">午休分界</text>`;
+  })() : "";
+
+  // Volume inflection vertical marker
+  const turnIdx = va.cum_turn_time ? times.indexOf(va.cum_turn_time) : -1;
+  const turnMarkerSvg = turnIdx >= 0 ? (() => {
+    const tx = xAt(turnIdx);
+    const anchor = turnIdx > n * 0.78 ? "end" : (turnIdx < n * 0.15 ? "start" : "middle");
+    const txLbl = anchor === "start" ? tx + 4 : (anchor === "end" ? tx - 4 : tx);
+    return `
+      <line x1="${tx.toFixed(1)}" y1="${pT}" x2="${tx.toFixed(1)}" y2="${botTop + botH}"
+        stroke="#ef4444" stroke-width="1.2" stroke-dasharray="4,2" opacity="0.75"/>
+      <text x="${txLbl.toFixed(1)}" y="${(pT + 10).toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="700" fill="#dc2626">🔥放量拐点 ${esc(va.cum_turn_time)}</text>
+    `;
+  })() : "";
+
+  // Index polylines + collision-free right-edge % labels
+  const endLabels = [];
+  const linesSvg = activeMeta.map(m => {
+    const pts = series[m.sym] || [];
+    if (!pts.length) return "";
+    const poly = pts.map((pt, i) => `${xAt(i).toFixed(1)},${yPct(pt.pct).toFixed(1)}`).join(" ");
+    const strokeW = (mktFocusSym !== "all" || m.sym === "sh000001") ? 2.1 : 1.5;
+    const last = pts[pts.length - 1];
+    const ly = yPct(last.pct);
+    endLabels.push({ y: ly, pct: last.pct, color: m.color });
+    return `
+      <polyline fill="none" stroke="${m.color}" stroke-width="${strokeW}" points="${poly}" stroke-linejoin="round"/>
+      <circle cx="${xAt(pts.length - 1).toFixed(1)}" cy="${ly.toFixed(1)}" r="2.8" fill="${m.color}"/>
+    `;
+  }).join("");
+  endLabels.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < endLabels.length; i++) {
+    if (endLabels[i].y - endLabels[i - 1].y < 12) {
+      endLabels[i].y = endLabels[i - 1].y + 12;
+    }
+  }
+  const endLabelsSvg = endLabels.map(lb =>
+    `<text x="${W - pR + 5}" y="${(lb.y + 3.5).toFixed(1)}" font-size="10" font-weight="700" fill="${lb.color}">${fmtPct(lb.pct)}</text>`
+  ).join("");
+
+  // Lower pane: 5-min SH+SZ turnover bars + yesterday dashed line
+  const barW = Math.max(4, (plotW / n) * 0.66);
+  const volGridSvg = [maxVol * 0.85, maxVol * 0.42, 0].map(v => {
+    const y = yVol(v);
+    return `
+      <line x1="${pL}" y1="${y.toFixed(1)}" x2="${W - pR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="0.7" stroke-dasharray="2,3"/>
+      <text x="${pL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--text-muted)">${Math.round(v)}亿</text>
+    `;
+  }).join("");
+
+  const barsSvg = bars.map((b, i) => {
+    const cx = xAt(i);
+    const bx = cx - barW / 2;
+    const by = yVol(b.amt_yi);
+    const bh = Math.max(1, botTop + botH - by);
+    const fill = b.sh_up ? "rgba(220, 38, 38, 0.72)" : "rgba(22, 163, 74, 0.60)";
+    const isCapped = b.amt_yi > maxVol;
+    const capTxt = isCapped
+      ? `<text x="${(cx + barW / 2 + 3).toFixed(1)}" y="${(botTop + 9).toFixed(1)}" font-size="9" font-weight="700" fill="var(--up)">↑${Math.round(b.amt_yi)}亿</text>`
+      : "";
+    const surgeDot = b.is_surge && !isCapped
+      ? `<circle cx="${cx.toFixed(1)}" cy="${Math.max(botTop + 3, by - 4).toFixed(1)}" r="2.7" fill="#dc2626" stroke="#fff" stroke-width="0.8"/>`
+      : "";
+    return `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.5" fill="${fill}"/>${capTxt}${surgeDot}`;
+  }).join("");
+
+  const prevPts = bars
+    .map((b, i) => b.prev_amt_yi > 0 ? `${xAt(i).toFixed(1)},${yVol(b.prev_amt_yi).toFixed(1)}` : null)
+    .filter(Boolean)
+    .join(" ");
+  const prevLineSvg = prevPts
+    ? `<polyline fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4,3" points="${prevPts}" opacity="0.85"/>`
+    : "";
+
+  // X-axis time ticks
+  const labelTimes = new Set(["09:35", "10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"]);
+  const xTicksSvg = times.map((t, i) => {
+    if (!labelTimes.has(t)) return "";
+    return `<text x="${xAt(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--text-muted)">${esc(t)}</text>`;
+  }).join("");
+
+  svgWrap.innerHTML = `
+    <svg id="mktTrendSvg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;cursor:crosshair;">
+      ${pctGridSvg}
+      ${volGridSvg}
+      ${midLineSvg}
+      ${turnMarkerSvg}
+      ${linesSvg}
+      ${endLabelsSvg}
+      ${barsSvg}
+      ${prevLineSvg}
+      ${xTicksSvg}
+      <line id="mktCrossX" x1="0" y1="${pT}" x2="0" y2="${botTop + botH}" stroke="var(--blue)" stroke-width="1.1" stroke-dasharray="3,2" style="display:none;"/>
+    </svg>
+  `;
+
+  const svg = document.getElementById("mktTrendSvg");
+  const crossX = document.getElementById("mktCrossX");
+  svg.addEventListener("mousemove", (evt) => {
+    const rect = svg.getBoundingClientRect();
+    const relX = ((evt.clientX - rect.left) / rect.width) * W;
+    if (relX < pL || relX > W - pR) {
+      tooltip.style.display = "none";
+      crossX.style.display = "none";
+      return;
+    }
+    const idx = Math.min(n - 1, Math.max(0, Math.floor(((relX - pL) / plotW) * n)));
+    const b = bars[idx];
+    const cx = xAt(idx);
+    crossX.setAttribute("x1", cx.toFixed(1));
+    crossX.setAttribute("x2", cx.toFixed(1));
+    crossX.style.display = "block";
+
+    const idxBits = MKT_INDEX_META.map(m => {
+      const pt = (series[m.sym] || [])[idx];
+      if (!pt) return "";
+      const clr = pt.pct >= 0 ? "#f87171" : "#4ade80";
+      return `<span style="margin-right:8px;">${esc(m.name.slice(0, 2))} <strong style="color:${clr};">${fmtPct(pt.pct)}</strong></span>`;
+    }).join("");
+    const dSign = b.delta_yi >= 0 ? "+" : "";
+    const cdSign = b.cum_delta_yi >= 0 ? "+" : "";
+    const surgeBadge = b.is_surge ? ` <span style="color:#fbbf24;font-weight:700;">🔥放量(${b.surge_ratio.toFixed(2)}x)</span>` : "";
+    tooltip.innerHTML = `
+      <div style="font-weight:700;margin-bottom:2px;">🕒 ${esc(tr.trade_date)} ${esc(b.time)}${surgeBadge}</div>
+      <div>${idxBits}</div>
+      <div>5分钟两市成交：<strong>${b.amt_yi.toFixed(1)}亿</strong>${b.prev_amt_yi > 0 ? `（较昨同段 <strong style="color:${b.delta_yi >= 0 ? '#f87171' : '#4ade80'};">${dSign}${b.delta_yi.toFixed(1)}亿</strong>）` : ''}</div>
+      <div>累计两市成交：<strong>${(b.cum_amt_yi >= 10000 ? (b.cum_amt_yi / 10000).toFixed(2) + '万亿' : b.cum_amt_yi.toFixed(0) + '亿')}</strong>${b.prev_cum_amt_yi > 0 ? `（较昨同时段 <strong style="color:${b.cum_delta_yi >= 0 ? '#f87171' : '#4ade80'};">${cdSign}${b.cum_delta_yi.toFixed(0)}亿 / ${cdSign}${b.cum_delta_pct.toFixed(1)}%</strong>）` : ''}</div>
+    `;
+    tooltip.style.display = "block";
+    const px = evt.clientX - rect.left;
+    const tipW = tooltip.offsetWidth || 310;
+    tooltip.style.left = Math.min(rect.width - tipW - 8, Math.max(8, px > rect.width * 0.62 ? px - tipW - 14 : px + 14)) + "px";
+    tooltip.style.top = "18px";
+  });
+  svg.addEventListener("mouseleave", () => {
+    tooltip.style.display = "none";
+    crossX.style.display = "none";
+  });
+}
+
+initMarketIntradayChart();
 
 // Helper: Horizontal Bar Chart
 function renderBarList(elId, items, color) {
