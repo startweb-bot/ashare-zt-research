@@ -1,0 +1,566 @@
+[
+  {
+    "trade_date": "2026-12-25",
+    "market_amount_str": "1.23万亿",
+    "zt_count": 24,
+    "zb_count": 15,
+    "dt_count": 66,
+    "seal_rate_pct": 61.54,
+    "max_boards": 4,
+    "lianban_count": 7,
+    "prev_zt_avg_pct": -1.43,
+    "promotion_rate_pct": 11.29,
+    "lhb_count": 72,
+    "zt_on_lhb_count": 14,
+    "lhb_inst_net_str": "-5.12亿",
+    "zt_main_net_str": "71.50亿",
+    "top_potentials": [
+      "天融信(92分·8天4板)",
+      "三峡新材(86分·2连板)",
+      "龙蟠科技(84分·首板)",
+      "华宏科技(84分·首板)"
+    ],
+    "policy_count": 45,
+    "policy_s_count": 7,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "量子科技与网安信创(7涨停)",
+      "化工反内卷与关键矿产(10涨停)"
+    ],
+    "top_themes": [
+      "锂电池概念(6)",
+      "量子科技(5)",
+      "电商概念(4)"
+    ],
+    "report_href": "reports/zt_report_20261225.html",
+    "updated_at": "2026-12-26 21:09:33 CST"
+  },
+  {
+    "trade_date": "2026-12-24",
+    "market_amount_str": "1.20万亿",
+    "zt_count": 62,
+    "zb_count": 23,
+    "dt_count": 14,
+    "seal_rate_pct": 72.94,
+    "max_boards": 3,
+    "lianban_count": 8,
+    "prev_zt_avg_pct": 1.58,
+    "promotion_rate_pct": 25.0,
+    "lhb_count": 62,
+    "zt_on_lhb_count": 21,
+    "lhb_inst_net_str": "2.53亿",
+    "zt_main_net_str": "164.08亿",
+    "top_potentials": [
+      "秦川机床(82分·首板)",
+      "飞亚达(79分·首板)",
+      "爱丽家居(79分·4天3板)",
+      "天融信(76分·4天2板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 8,
+    "top_policy_sectors": [
+      "生物制造与医药健康(10涨停)",
+      "农业农村现代化 / 种业(4涨停)",
+      "“两重”基建与电力新能源(10涨停)"
+    ],
+    "top_themes": [
+      "人形机器人(18)",
+      "电商概念(7)",
+      "减速器(6)"
+    ],
+    "report_href": "reports/zt_report_20261224.html",
+    "updated_at": "2026-12-24 20:03:35 CST"
+  },
+  {
+    "trade_date": "2026-12-23",
+    "market_amount_str": "1.31万亿",
+    "zt_count": 32,
+    "zb_count": 18,
+    "dt_count": 24,
+    "seal_rate_pct": 64.0,
+    "max_boards": 5,
+    "lianban_count": 5,
+    "prev_zt_avg_pct": 1.85,
+    "promotion_rate_pct": 16.13,
+    "lhb_count": 60,
+    "zt_on_lhb_count": 16,
+    "lhb_inst_net_str": "3.58亿",
+    "zt_main_net_str": "95.72亿",
+    "top_potentials": [
+      "东方海洋(71分·首板)",
+      "广东鸿图(69分·2连板)",
+      "东信和平(68分·4天2板)",
+      "合富中国(67分·首板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 7,
+    "top_policy_sectors": [
+      "生物制造与医药健康(7涨停)",
+      "房地产与城市更新(5涨停)",
+      "“两重”基建与电力新能源(10涨停)"
+    ],
+    "top_themes": [
+      "电商概念(7)",
+      "预制菜概念(4)",
+      "充电桩(3)"
+    ],
+    "report_href": "reports/zt_report_20261223.html",
+    "updated_at": "2026-12-23 20:02:46 CST"
+  },
+  {
+    "trade_date": "2026-12-22",
+    "market_amount_str": "1.43万亿",
+    "zt_count": 32,
+    "zb_count": 28,
+    "dt_count": 22,
+    "seal_rate_pct": 53.33,
+    "max_boards": 4,
+    "lianban_count": 12,
+    "prev_zt_avg_pct": -1.6,
+    "promotion_rate_pct": 13.95,
+    "lhb_count": 62,
+    "zt_on_lhb_count": 16,
+    "lhb_inst_net_str": "4165万",
+    "zt_main_net_str": "45.64亿",
+    "top_potentials": [
+      "七一二(80分·2连板)",
+      "中交发展(80分·2连板)",
+      "远东传动(71分·首板)",
+      "凯撒旅业(71分·3连板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 6,
+    "top_policy_sectors": [
+      "高端制造与轨交机器人(7涨停)",
+      "商业航天与低空经济(4涨停)",
+      "生物制造与医药健康(4涨停)"
+    ],
+    "top_themes": [
+      "央国企改革(10)",
+      "减速器(3)",
+      "电商概念(3)"
+    ],
+    "report_href": "reports/zt_report_20261222.html",
+    "updated_at": "2026-12-22 20:03:04 CST"
+  },
+  {
+    "trade_date": "2026-12-21",
+    "market_amount_str": "1.36万亿",
+    "zt_count": 86,
+    "zb_count": 31,
+    "dt_count": 10,
+    "seal_rate_pct": 73.5,
+    "max_boards": 4,
+    "lianban_count": 9,
+    "prev_zt_avg_pct": 3.01,
+    "promotion_rate_pct": 18.0,
+    "lhb_count": 69,
+    "zt_on_lhb_count": 26,
+    "lhb_inst_net_str": "-9.39亿",
+    "zt_main_net_str": "254.58亿",
+    "top_potentials": [
+      "宇信科技(90分·首板)",
+      "鹿山新材(82分·3天2板)",
+      "拓尔思(81分·首板)",
+      "义翘神州(79分·首板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 6,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "生物制造与医药健康(10涨停)",
+      "宏观财政 / 货币宽信用(2涨停)"
+    ],
+    "top_themes": [
+      "网络安全(19)",
+      "百度概念(8)",
+      "电池技术(7)"
+    ],
+    "report_href": "reports/zt_report_20261221.html",
+    "updated_at": "2026-12-21 20:05:41 CST"
+  },
+  {
+    "trade_date": "2026-12-18",
+    "market_amount_str": "1.35万亿",
+    "zt_count": 50,
+    "zb_count": 17,
+    "dt_count": 12,
+    "seal_rate_pct": 74.63,
+    "max_boards": 3,
+    "lianban_count": 10,
+    "prev_zt_avg_pct": 1.71,
+    "promotion_rate_pct": 20.83,
+    "lhb_count": 72,
+    "zt_on_lhb_count": 23,
+    "lhb_inst_net_str": "-1.39亿",
+    "zt_main_net_str": "122.62亿",
+    "top_potentials": [
+      "粤宏远Ａ(87分·2连板)",
+      "茂硕电源(84分·2连板)",
+      "海洋王(82分·2连板)",
+      "国光电器(78分·9天5板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 8,
+    "top_policy_sectors": [
+      "国企改革与市值管理(10涨停)",
+      "生物制造与医药健康(9涨停)",
+      "农业农村现代化 / 种业(6涨停)"
+    ],
+    "top_themes": [
+      "海南自贸(13)",
+      "央国企改革(6)",
+      "电池技术(5)"
+    ],
+    "report_href": "reports/zt_report_20261218.html",
+    "updated_at": "2026-12-19 21:08:11 CST"
+  },
+  {
+    "trade_date": "2026-12-17",
+    "market_amount_str": "1.35万亿",
+    "zt_count": 48,
+    "zb_count": 27,
+    "dt_count": 8,
+    "seal_rate_pct": 64.0,
+    "max_boards": 4,
+    "lianban_count": 8,
+    "prev_zt_avg_pct": 2.84,
+    "promotion_rate_pct": 25.0,
+    "lhb_count": 61,
+    "zt_on_lhb_count": 20,
+    "lhb_inst_net_str": "-4.86亿",
+    "zt_main_net_str": "117.88亿",
+    "top_potentials": [
+      "思特奇(100分·2连板)",
+      "二六三(78分·8天6板)",
+      "电科芯片(78分·3连板)",
+      "国光电器(77分·8天4板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 6,
+    "top_policy_sectors": [
+      "国企改革与市值管理(9涨停)",
+      "生物制造与医药健康(7涨停)",
+      "人工智能与国产算力(10涨停)"
+    ],
+    "top_themes": [
+      "智慧城市(8)",
+      "锂电池概念(6)",
+      "电网概念(5)"
+    ],
+    "report_href": "reports/zt_report_20261217.html",
+    "updated_at": "2026-12-17 22:19:00 CST"
+  },
+  {
+    "trade_date": "2026-12-16",
+    "market_amount_str": "1.40万亿",
+    "zt_count": 32,
+    "zb_count": 21,
+    "dt_count": 25,
+    "seal_rate_pct": 60.38,
+    "max_boards": 3,
+    "lianban_count": 5,
+    "prev_zt_avg_pct": 0.44,
+    "promotion_rate_pct": 12.5,
+    "lhb_count": 60,
+    "zt_on_lhb_count": 16,
+    "lhb_inst_net_str": "4.65亿",
+    "zt_main_net_str": "84.22亿",
+    "top_potentials": [
+      "兆威机电(84分·2连板)",
+      "思特奇(81分·首板)",
+      "铁流股份(79分·2连板)",
+      "国光电器(76分·4天2板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 10,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "国企改革与市值管理(7涨停)",
+      "宏观财政 / 货币宽信用(5涨停)"
+    ],
+    "top_themes": [
+      "锂电池概念(7)",
+      "人形机器人(6)",
+      "光伏概念(4)"
+    ],
+    "report_href": "reports/zt_report_20261216.html",
+    "updated_at": "2026-12-16 19:48:07 CST"
+  },
+  {
+    "trade_date": "2026-12-15",
+    "market_amount_str": "1.35万亿",
+    "zt_count": 40,
+    "zb_count": 28,
+    "dt_count": 31,
+    "seal_rate_pct": 58.82,
+    "max_boards": 3,
+    "lianban_count": 6,
+    "prev_zt_avg_pct": -0.08,
+    "promotion_rate_pct": 12.0,
+    "lhb_count": 78,
+    "zt_on_lhb_count": 18,
+    "lhb_inst_net_str": "-1429万",
+    "zt_main_net_str": "94.61亿",
+    "top_potentials": [
+      "兆威机电(87分·首板)",
+      "巨轮智能(74分·首板)",
+      "万向钱潮(74分·首板)",
+      "浙江荣泰(72分·首板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 10,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "高端制造与轨交机器人(10涨停)",
+      "国企改革与市值管理(9涨停)"
+    ],
+    "top_themes": [
+      "光伏概念(7)",
+      "人形机器人(6)",
+      "央国企改革(5)"
+    ],
+    "report_href": "reports/zt_report_20261215.html",
+    "updated_at": "2026-12-16 03:38:28 CST"
+  },
+  {
+    "trade_date": "2026-12-14",
+    "market_amount_str": "1.49万亿",
+    "zt_count": 50,
+    "zb_count": 42,
+    "dt_count": 6,
+    "seal_rate_pct": 54.35,
+    "max_boards": 6,
+    "lianban_count": 15,
+    "prev_zt_avg_pct": 3.41,
+    "promotion_rate_pct": 26.32,
+    "lhb_count": 64,
+    "zt_on_lhb_count": 21,
+    "lhb_inst_net_str": "-364万",
+    "zt_main_net_str": "105.70亿",
+    "top_potentials": [
+      "华新精科(86分·4连板)",
+      "九安医疗(77分·2连板)",
+      "深圳瑞捷(74分·首板)",
+      "精锻科技(73分·首板)"
+    ],
+    "policy_count": 27,
+    "policy_s_count": 9,
+    "top_policy_sectors": [
+      "高端制造与轨交机器人(10涨停)",
+      "国企改革与市值管理(10涨停)",
+      "生物制造与医药健康(6涨停)"
+    ],
+    "top_themes": [
+      "数据中心(11)",
+      "氢能源(8)",
+      "人形机器人(5)"
+    ],
+    "report_href": "reports/zt_report_20261214.html",
+    "updated_at": "2026-12-17 22:24:21 CST"
+  },
+  {
+    "trade_date": "2026-12-11",
+    "market_amount_str": "1.71万亿",
+    "zt_count": 57,
+    "zb_count": 15,
+    "dt_count": 6,
+    "seal_rate_pct": 79.17,
+    "max_boards": 5,
+    "lianban_count": 15,
+    "prev_zt_avg_pct": 2.19,
+    "promotion_rate_pct": 25.42,
+    "lhb_count": 65,
+    "zt_on_lhb_count": 25,
+    "lhb_inst_net_str": "1.61亿",
+    "zt_main_net_str": "111.72亿",
+    "top_potentials": [
+      "浙大网新(91分·2连板)",
+      "陕西金叶(88分·2连板)",
+      "富奥股份(84分·2连板)",
+      "信雅达(77分·首板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 11,
+    "top_policy_sectors": [
+      "国企改革与市值管理(10涨停)",
+      "高端制造与轨交机器人(10涨停)",
+      "生物制造与医药健康(6涨停)"
+    ],
+    "top_themes": [
+      "央国企改革(17)",
+      "DeepSeek概念(8)",
+      "电商概念(7)"
+    ],
+    "report_href": "reports/zt_report_20261211.html",
+    "updated_at": "2026-12-13 17:13:08 CST"
+  },
+  {
+    "trade_date": "2026-12-10",
+    "zt_count": 59,
+    "zb_count": 30,
+    "dt_count": 1,
+    "seal_rate_pct": 66.29,
+    "max_boards": 4,
+    "lianban_count": 13,
+    "prev_zt_avg_pct": 2.82,
+    "promotion_rate_pct": 24.53,
+    "lhb_count": 61,
+    "zt_on_lhb_count": 23,
+    "lhb_inst_net_str": "2.62亿",
+    "zt_main_net_str": "146.61亿",
+    "top_potentials": [
+      "东信和平(88分·6天3板)",
+      "峨眉山Ａ(87分·2连板)",
+      "春秋电子(71分·首板)",
+      "海正生材(69分·首板)"
+    ],
+    "policy_count": 40,
+    "policy_s_count": 7,
+    "top_policy_sectors": [
+      "国企改革与市值管理(10涨停)",
+      "高端制造与轨交机器人(10涨停)",
+      "对外开放与跨境贸易(9涨停)"
+    ],
+    "top_themes": [
+      "文娱消费(6)",
+      "新零售(6)",
+      "小米概念(5)"
+    ],
+    "report_href": "reports/zt_report_20261210.html",
+    "updated_at": "2026-12-12 20:47:51 CST"
+  },
+  {
+    "trade_date": "2026-12-09",
+    "zt_count": 53,
+    "zb_count": 21,
+    "dt_count": 7,
+    "seal_rate_pct": 71.62,
+    "max_boards": 5,
+    "lianban_count": 15,
+    "prev_zt_avg_pct": 0.87,
+    "promotion_rate_pct": 13.89,
+    "lhb_count": 59,
+    "zt_on_lhb_count": 22,
+    "lhb_inst_net_str": "-4.18亿",
+    "zt_main_net_str": "151.54亿",
+    "top_potentials": [
+      "大唐电信(75分·6天4板)",
+      "伟创电气(70分·首板)",
+      "博菲电气(68分·5天4板)",
+      "飞天诚信(67分·首板)"
+    ],
+    "policy_count": 26,
+    "policy_s_count": 9,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "对外开放与跨境贸易(10涨停)",
+      "“两重”基建与电力新能源(10涨停)"
+    ],
+    "top_themes": [
+      "网络安全(9)",
+      "新材料(8)",
+      "人形机器人(7)"
+    ],
+    "report_href": "reports/zt_report_20261209.html",
+    "updated_at": "2026-12-12 20:47:48 CST"
+  },
+  {
+    "trade_date": "2026-12-08",
+    "zt_count": 108,
+    "zb_count": 25,
+    "dt_count": 4,
+    "seal_rate_pct": 81.2,
+    "max_boards": 4,
+    "lianban_count": 13,
+    "prev_zt_avg_pct": 3.51,
+    "promotion_rate_pct": 25.49,
+    "lhb_count": 64,
+    "zt_on_lhb_count": 24,
+    "lhb_inst_net_str": "4530万",
+    "zt_main_net_str": "198.19亿",
+    "top_potentials": [
+      "创益通(81分·首板)",
+      "海天瑞声(80分·首板)",
+      "中央商场(77分·10天5板)",
+      "长虹美菱(77分·3连板)"
+    ],
+    "policy_count": 23,
+    "policy_s_count": 8,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "对外开放与跨境贸易(10涨停)",
+      "国企改革与市值管理(10涨停)"
+    ],
+    "top_themes": [
+      "央国企改革(32)",
+      "光伏概念(14)",
+      "人形机器人(13)"
+    ],
+    "report_href": "reports/zt_report_20261208.html",
+    "updated_at": "2026-12-12 20:47:45 CST"
+  },
+  {
+    "trade_date": "2026-12-07",
+    "zt_count": 51,
+    "zb_count": 23,
+    "dt_count": 42,
+    "seal_rate_pct": 68.92,
+    "max_boards": 4,
+    "lianban_count": 10,
+    "prev_zt_avg_pct": 1.66,
+    "promotion_rate_pct": 27.03,
+    "lhb_count": 73,
+    "zt_on_lhb_count": 19,
+    "lhb_inst_net_str": "-2494万",
+    "zt_main_net_str": "94.56亿",
+    "top_potentials": [
+      "长虹美菱(79分·2连板)",
+      "昆船智能(76分·3天2板)",
+      "华映科技(73分·4连板)",
+      "华宝股份(72分·首板)"
+    ],
+    "policy_count": 23,
+    "policy_s_count": 8,
+    "top_policy_sectors": [
+      "人工智能与国产算力(10涨停)",
+      "扩内需 / “两新”促消费(10涨停)",
+      "国企改革与市值管理(10涨停)"
+    ],
+    "top_themes": [
+      "电商概念(9)",
+      "央国企改革(7)",
+      "鸿蒙概念(6)"
+    ],
+    "report_href": "reports/zt_report_20261207.html",
+    "updated_at": "2026-12-12 20:47:39 CST"
+  },
+  {
+    "trade_date": "2026-12-04",
+    "zt_count": 37,
+    "zb_count": 27,
+    "dt_count": 57,
+    "seal_rate_pct": 57.81,
+    "max_boards": 3,
+    "lianban_count": 10,
+    "prev_zt_avg_pct": -3.22,
+    "promotion_rate_pct": 11.24,
+    "lhb_count": 76,
+    "zt_on_lhb_count": 26,
+    "lhb_inst_net_str": "-3225万",
+    "policy_count": 40,
+    "policy_s_count": 7,
+    "top_policy_sectors": [
+      "商业航天与低空经济(10涨停)",
+      "对外开放与跨境贸易(10涨停)",
+      "国企改革与市值管理(10涨停)"
+    ],
+    "top_themes": [
+      "量子科技(9)",
+      "储能概念(5)",
+      "电商概念(5)"
+    ],
+    "report_href": "reports/zt_report_20261204.html",
+    "updated_at": "2026-12-06 17:57:29"
+  }
+]
