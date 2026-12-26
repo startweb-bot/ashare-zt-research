@@ -242,6 +242,21 @@ class StockZTDetail:
 
     # Technical trend, breakout & severe anomaly regulatory redline (260d qfq K-line)
     ma_status: str = ""  # 多头排列 / 站上MA20与MA60 / 站上MA20 / 空头反抽
+    ma5: float = 0.0
+    ma10: float = 0.0
+    ma20: float = 0.0
+    ma60: float = 0.0
+    ma3_spread_pct: float = 999.0  # 当日 MA5/10/20 离散度 (%)
+    ma4_spread_pct: float = 999.0  # 当日 MA5/10/20/60 离散度 (%)
+    ma3_pre_min_spread_pct: float = 999.0  # 突破前5日三线最紧离散度 (%)
+    ma4_pre_min_spread_pct: float = 999.0  # 突破前5日四线最紧离散度 (%)
+    ma3_tight_days_10d: int = 0  # 近10日三线粘合天数
+    ma4_tight_days_10d: int = 0  # 近10日四线粘合天数
+    vol_ratio_5d: float = 1.0  # 当日量比 (较前5日均量)
+    pierce_3_lines: bool = False  # 一阳穿三线
+    pierce_4_lines: bool = False  # 一阳穿四线
+    ma_align_stage: str = "未粘合"  # 四线合一·刚突破 / 四线合一·紧密粘合 / 三线合一·刚突破 / 三线合一·紧密粘合 / 未粘合
+    ma_align_note: str = ""  # 均线四线/三线合一测算说明
     breakout_60d: bool = False
     breakout_250d: bool = False
     drawdown_250d_pct: float = 0.0  # 距250日高点回撤 (%, <=0)

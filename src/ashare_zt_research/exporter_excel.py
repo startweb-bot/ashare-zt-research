@@ -659,6 +659,12 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "10日异动次数",
         "明日安全涨幅上限(%)",
         "控异动测算说明",
+        "均线合一形态",
+        "三线离散(%)",
+        "四线离散(%)",
+        "突破前最紧(%)",
+        "量比(5日)",
+        "均线合一说明",
         "均线格局",
         "60日/250日新高",
         "距250日高点(%)",
@@ -677,6 +683,11 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     _style_header_row(ws_tf, 1, len(tf_headers))
     for i, st in enumerate(report.zt_stocks, start=1):
         bo_txt = "250日新高" if st.breakout_250d else ("60日新高" if st.breakout_60d else "")
+        pre_best = (
+            st.ma4_pre_min_spread_pct
+            if st.ma_align_stage.startswith("四线")
+            else (st.ma3_pre_min_spread_pct if st.ma3_pre_min_spread_pct < 500 else "")
+        )
         ws_tf.append(
             [
                 i,
@@ -691,6 +702,12 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 f"{st.normal_anomaly_10d_count}/{st.normal_anomaly_10d_limit}",
                 st.next_day_safe_gain_pct if st.next_day_safe_gain_pct is not None else "",
                 st.anomaly_control_note,
+                st.ma_align_stage,
+                st.ma3_spread_pct if st.ma3_spread_pct < 500 else "",
+                st.ma4_spread_pct if st.ma4_spread_pct < 500 else "",
+                pre_best if (pre_best != "" and pre_best < 500) else "",
+                st.vol_ratio_5d,
+                st.ma_align_note,
                 st.ma_status,
                 bo_txt,
                 st.drawdown_250d_pct,
@@ -713,9 +730,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (12, 13, 24, 25) else "center",
+                horizontal="left" if c_i in (12, 18, 19, 30, 31) else "center",
                 vertical="center",
-                wrap_text=(c_i in (12, 24, 25)),
+                wrap_text=(c_i in (12, 18, 30, 31)),
             )
         if st.anomaly_control_stage in ("已触严重异动", "强控异动区"):
             ws_tf.cell(row=r_i, column=5).font = RED_FONT
@@ -724,21 +741,27 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         elif st.anomaly_control_stage == "控异动预警":
             ws_tf.cell(row=r_i, column=5).font = AMBER_FONT
             ws_tf.cell(row=r_i, column=5).fill = AMBER_BG
+        if st.ma_align_stage.startswith("四线"):
+            ws_tf.cell(row=r_i, column=13).font = RED_FONT
+            ws_tf.cell(row=r_i, column=13).fill = RED_BG
+        elif st.ma_align_stage.startswith("三线"):
+            ws_tf.cell(row=r_i, column=13).font = AMBER_FONT
+            ws_tf.cell(row=r_i, column=13).fill = AMBER_BG
         if st.breakout_250d:
-            ws_tf.cell(row=r_i, column=14).font = RED_FONT
+            ws_tf.cell(row=r_i, column=20).font = RED_FONT
         if st.is_margin_target and st.margin_net_buy != 0:
-            ws_tf.cell(row=r_i, column=18).font = RED_FONT if st.margin_net_buy > 0 else GREEN_FONT
+            ws_tf.cell(row=r_i, column=24).font = RED_FONT if st.margin_net_buy > 0 else GREEN_FONT
         if st.is_loss_making:
-            ws_tf.cell(row=r_i, column=21).font = GREEN_FONT
+            ws_tf.cell(row=r_i, column=27).font = GREEN_FONT
         if st.reduce_warning:
-            ws_tf.cell(row=r_i, column=24).font = RED_FONT
-            ws_tf.cell(row=r_i, column=24).fill = RED_BG
+            ws_tf.cell(row=r_i, column=30).font = RED_FONT
+            ws_tf.cell(row=r_i, column=30).fill = RED_BG
 
     ws_tf.freeze_panes = "E2"
     ws_tf.auto_filter.ref = f"A1:{get_column_letter(len(tf_headers))}{len(report.zt_stocks) + 1}"
     _apply_table_widths(
         ws_tf,
-        [6, 10, 12, 11, 14, 10, 11, 11, 11, 12, 16, 44, 14, 13, 13, 9, 13, 13, 12, 12, 12, 10, 8, 22, 42],
+        [6, 10, 12, 11, 14, 10, 11, 11, 11, 12, 16, 44, 16, 11, 11, 12, 10, 42, 14, 13, 13, 9, 13, 13, 12, 12, 12, 10, 8, 22, 42],
     )
 
     wb.save(out)

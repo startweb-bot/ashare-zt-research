@@ -368,6 +368,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="panel-title">🚦 今日控异动雷达（交易所官方偏离值口径）<small>按沪/深/创/科对应基准指数精确测算：10日+100%、30日+200%、10日同向普通异动4次(主板)/3次(双创)，并测算明日压异动涨幅上限</small></div>
       <div class="theme-grid" id="anomalyRadarGrid"></div>
     </div>
+    <div class="panel" id="maAlignRadarPanel">
+      <div class="panel-title">🧲 今日四线合一 / 三线合一雷达（均线粘合与突破）<small>四线=MA5/10/20/60，三线=MA5/10/20；同时区分「刚突破（前期粘合+一阳穿线起爆）」与「紧密粘合（离散度≤3%）」</small></div>
+      <div class="theme-grid" id="maAlignRadarGrid"></div>
+    </div>
     <div class="panel">
       <div class="panel-title">多因子潜力观察分组 <small>综合主力/特大单资金(30) + 封板质量(25) + 龙虎榜筹码(20) + 题材政策共振(15) + 换手健康度(10)，仅供参考非投资建议</small></div>
       <div class="theme-grid" id="potentialTierGrid"></div>
@@ -482,6 +486,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <option value="控异动预警">控异动预警</option>
           <option value="普通异动区">普通异动区</option>
           <option value="安全区间">安全区间</option>
+        </select>
+        <select id="maAlignFilter">
+          <option value="">全部均线合一形态</option>
+          <option value="all_hits">仅四线/三线合一命中</option>
+          <option value="all_4">仅四线合一（突破+粘合）</option>
+          <option value="all_3">仅三线合一（突破+粘合）</option>
+          <option value="四线合一·刚突破">四线合一·刚突破</option>
+          <option value="四线合一·紧密粘合">四线合一·紧密粘合</option>
+          <option value="三线合一·刚突破">三线合一·刚突破</option>
+          <option value="三线合一·紧密粘合">三线合一·紧密粘合</option>
         </select>
         <span id="filterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
       </div>
@@ -656,6 +670,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div id="mAnnAlertBanner" class="summary-box hidden" style="background:var(--up-soft);border-left-color:var(--up);color:var(--up);margin-bottom:8px;"></div>
       <div id="mAnomalyBox" class="summary-box hidden" style="margin-bottom:8px;"></div>
+      <div id="mMaAlignBox" class="summary-box hidden" style="margin-bottom:8px;"></div>
       <div class="detail-kpis" id="mTfKpis" style="margin-bottom:8px;"></div>
       <div id="mAnnList" style="font-size:12px;color:var(--text-muted);line-height:1.6;"></div>
     </div>
@@ -920,6 +935,23 @@ function anomalyMicroBadge(s) {
   return "";
 }
 
+function maAlignPill(stage) {
+  if (stage === "四线合一·刚突破") return `<span class="pill pill-up">四线合一·刚突破</span>`;
+  if (stage === "四线合一·紧密粘合") return `<span class="pill pill-purple">四线合一·紧密粘合</span>`;
+  if (stage === "三线合一·刚突破") return `<span class="pill pill-blue">三线合一·刚突破</span>`;
+  if (stage === "三线合一·紧密粘合") return `<span class="pill pill-amber">三线合一·紧密粘合</span>`;
+  return "";
+}
+
+function maAlignMicroBadge(s) {
+  const st = s.ma_align_stage || "";
+  if (st === "四线合一·刚突破") return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="${esc(s.ma_align_note||'')}">四线突破</span>`;
+  if (st === "四线合一·紧密粘合") return ` <span class="pill pill-purple" style="font-size:10px;padding:1px 5px;" title="${esc(s.ma_align_note||'')}">四线粘合</span>`;
+  if (st === "三线合一·刚突破") return ` <span class="pill pill-blue" style="font-size:10px;padding:1px 5px;" title="${esc(s.ma_align_note||'')}">三线突破</span>`;
+  if (st === "三线合一·紧密粘合") return ` <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;" title="${esc(s.ma_align_note||'')}">三线粘合</span>`;
+  return "";
+}
+
 function renderZtTable() {
   const q = document.getElementById("searchInput").value.trim().toLowerCase();
   const tf = document.getElementById("themeFilter").value;
@@ -927,6 +959,7 @@ function renderZtTable() {
   const pf = document.getElementById("patternFilter").value;
   const bf = document.getElementById("boardFilter").value;
   const af = document.getElementById("anomalyFilter").value;
+  const mf = document.getElementById("maAlignFilter").value;
 
   let rows = REPORT_DATA.zt_stocks.filter(s => {
     if (tf && s.primary_theme !== tf) return false;
@@ -936,8 +969,12 @@ function renderZtTable() {
     if (bf === "shouban" && s.consecutive_boards >= 2) return false;
     if (af === "alert_all" && !["已触严重异动", "强控异动区", "控异动预警"].includes(s.anomaly_control_stage)) return false;
     if (af && af !== "alert_all" && s.anomaly_control_stage !== af) return false;
+    if (mf === "all_hits" && (!s.ma_align_stage || s.ma_align_stage === "未粘合")) return false;
+    if (mf === "all_4" && !(s.ma_align_stage || "").startsWith("四线")) return false;
+    if (mf === "all_3" && !(s.ma_align_stage || "").startsWith("三线")) return false;
+    if (mf && !["all_hits", "all_4", "all_3"].includes(mf) && s.ma_align_stage !== mf) return false;
     if (q) {
-      const hay = [s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.process_summary, s.anomaly_control_stage, s.anomaly_control_note, ...(s.concepts||[])].join(" ").toLowerCase();
+      const hay = [s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.process_summary, s.anomaly_control_stage, s.anomaly_control_note, s.ma_align_stage, s.ma_align_note, ...(s.concepts||[])].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -953,7 +990,7 @@ function renderZtTable() {
   document.getElementById("ztTbody").innerHTML = rows.map(s => `
     <tr onclick="openStockModal('${s.code}')">
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 5px;">减持</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)} · ${esc(s.board_type)}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
@@ -993,7 +1030,7 @@ function renderZtTable() {
   `).join("");
 }
 
-["searchInput", "themeFilter", "industryFilter", "patternFilter", "boardFilter", "anomalyFilter"].forEach(id => {
+["searchInput", "themeFilter", "industryFilter", "patternFilter", "boardFilter", "anomalyFilter", "maAlignFilter"].forEach(id => {
   document.getElementById(id).addEventListener("input", renderZtTable);
   document.getElementById(id).addEventListener("change", renderZtTable);
 });
@@ -1057,6 +1094,48 @@ function renderAnomalyRadar() {
   }).join("");
 }
 
+function renderMaAlignRadar() {
+  const grid = document.getElementById("maAlignRadarGrid");
+  if (!grid) return;
+  const groups = [
+    ["四线合一·刚突破", "MA5/10/20/60 前期粘合 + 今日涨停向上突破/一阳穿四线（最强起爆信号）"],
+    ["四线合一·紧密粘合", "MA5/10/20/60 当日离散度 ≤ 3.0%，长中短期成本高度一致"],
+    ["三线合一·刚突破", "MA5/10/20 前期粘合 + 今日涨停向上突破/一阳穿三线"],
+    ["三线合一·紧密粘合", "MA5/10/20 当日离散度 ≤ 3.0%，短中期均线收敛蓄势"],
+  ];
+  const anyHit = REPORT_DATA.zt_stocks.some(s => s.ma_align_stage && s.ma_align_stage !== "未粘合");
+  if (!anyHit) {
+    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;">
+      <div class="theme-head"><div class="theme-name"><span class="pill pill-gray">当日涨停池暂无四线/三线合一标的</span></div></div>
+      <div style="font-size:12px;color:var(--text-muted);">当日涨停股均处于均线发散或超跌反抽结构，暂无 MA5/10/20/60 或 MA5/10/20 高度粘合突破标的。</div>
+    </div>`;
+    return;
+  }
+  grid.innerHTML = groups.map(([stage, desc]) => {
+    const is4 = stage.startsWith("四线");
+    const items = REPORT_DATA.zt_stocks
+      .filter(s => s.ma_align_stage === stage)
+      .sort((a, b) => (is4 ? (a.ma4_spread_pct - b.ma4_spread_pct) : (a.ma3_spread_pct - b.ma3_spread_pct)));
+    const chips = items.map(s => {
+      const sp = is4 ? s.ma4_spread_pct : s.ma3_spread_pct;
+      const preSp = is4 ? s.ma4_pre_min_spread_pct : s.ma3_pre_min_spread_pct;
+      const pillCls = stage === "四线合一·刚突破" ? "pill-up" : (stage === "四线合一·紧密粘合" ? "pill-purple" : (stage === "三线合一·刚突破" ? "pill-blue" : "pill-amber"));
+      return `<div class="stock-chip" onclick="openStockModal('${s.code}')" title="${esc(s.ma_align_note||'')}">
+        <span class="nm">${esc(s.name)}</span>
+        <span class="pill ${pillCls}" style="font-size:10.5px;">最紧${Number(preSp).toFixed(1)}% · 量${Number(s.vol_ratio_5d||1).toFixed(1)}x</span>
+        <span class="meta">${esc(s.zt_stats_label)} · 当前离散${Number(sp).toFixed(1)}%</span>
+      </div>`;
+    }).join("");
+    return `<div class="theme-card">
+      <div class="theme-head">
+        <div class="theme-name">${maAlignPill(stage)} <span class="pill pill-gray">${items.length}只</span></div>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
+      <div class="chip-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无此类标的</span>'}</div>
+    </div>`;
+  }).join("");
+}
+
 function renderPotentialTierCards() {
   const tiers = [
     ["连板核心卡位", "2～4连板资金强承接 + 主线共振"],
@@ -1108,7 +1187,7 @@ function renderPotentialTable() {
       <td class="center"><strong style="font-size:15px;" class="${s.potential_score >= 70 ? 'c-up' : 'c-blue'}">${Number(s.potential_score||0).toFixed(0)}</strong></td>
       <td class="center">${tierPill(s.potential_tier)}</td>
       <td class="center">
-        <div style="font-weight:700;">${esc(s.name)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">减持</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(s.name)}${maAlignMicroBadge(s)}${anomalyMicroBadge(s)}${s.on_lhb ? ' <span class="pill pill-amber" style="font-size:10px;padding:1px 4px;">榜</span>' : ''}${s.breakout_250d ? ' <span class="pill pill-blue" style="font-size:10px;padding:1px 4px;">新高</span>' : ''}${s.unlock_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">解禁</span>' : ''}${s.reduce_warning ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">减持</span>' : ''}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.code)}${s.real_free_mv ? ' · 实流' + fmtYuan(s.real_free_mv) : ''}${s.ma_status ? ' · ' + esc(s.ma_status) : ''}</div>
       </td>
       <td class="center">
@@ -1133,6 +1212,7 @@ function renderPotentialTable() {
   document.getElementById(id).addEventListener("change", renderPotentialTable);
 });
 renderAnomalyRadar();
+renderMaAlignRadar();
 renderPotentialTierCards();
 renderPotentialTable();
 
@@ -1374,12 +1454,25 @@ function fillTechFinSection(s) {
     anomBox.classList.add("hidden");
   }
 
+  const maBox = document.getElementById("mMaAlignBox");
+  if (s.ma_align_stage && s.ma_align_stage !== "未粘合") {
+    maBox.classList.remove("hidden");
+    const is4 = s.ma_align_stage.startsWith("四线");
+    maBox.style.background = is4 ? "var(--up-soft)" : "var(--blue-soft)";
+    maBox.style.borderLeftColor = is4 ? "var(--up)" : "var(--blue)";
+    maBox.innerHTML = `<strong>🧲 均线合一信号：${esc(s.ma_align_stage)}</strong> ｜ MA5=${s.ma5||'-'} / MA10=${s.ma10||'-'} / MA20=${s.ma20||'-'} / MA60=${s.ma60||'-'}<div style="margin-top:3px;font-size:12px;">${esc(s.ma_align_note || '')}</div>`;
+  } else {
+    maBox.classList.add("hidden");
+  }
+
   const posTxt = s.breakout_250d ? "创250日新高" : (s.breakout_60d ? "突破60日新高" : `距年高 ${Number(s.drawdown_250d_pct||0).toFixed(1)}%`);
   const fmtOpt = (v, suf="%") => (v === null || v === undefined) ? "-" : (Number(v) >= 0 && suf==="%" ? "+" : "") + Number(v).toFixed(1) + suf;
   const anomColor = (s.anomaly_control_stage === "已触严重异动" || s.anomaly_control_stage === "强控异动区") ? "c-up" : (s.anomaly_control_stage === "控异动预警" ? "c-amber" : "");
+  const maSpTxt = (s.ma3_spread_pct < 500 ? `${Number(s.ma3_spread_pct).toFixed(1)}%` : "-") + " / " + (s.ma4_spread_pct < 500 ? `${Number(s.ma4_spread_pct).toFixed(1)}%` : "-");
   const kpis = [
     ["3日 / 10日 / 30日偏离", `${fmtPct(s.dev_3d_pct||0)} / ${fmtPct(s.dev_10d_pct||0)} / ${fmtPct(s.dev_30d_pct||0)}`, anomColor],
     ["10日普通异动 / 明日上限", `${s.normal_anomaly_10d_count||0}/${s.normal_anomaly_10d_limit||4}次 · ${(s.next_day_safe_gain_pct!==null&&s.next_day_safe_gain_pct!==undefined)?fmtPct(s.next_day_safe_gain_pct):'—'}`, anomColor],
+    ["三线 / 四线离散度", `${maSpTxt} · 量比${Number(s.vol_ratio_5d||1).toFixed(1)}x`, (s.ma_align_stage && s.ma_align_stage !== "未粘合") ? "c-up" : ""],
     ["均线 / 突破", `${s.ma_status || '-'} · ${posTxt}`, s.breakout_250d ? "c-up" : (s.ma_status === "空头反抽" ? "c-amber" : "")],
     ["融资净买 / 余额", s.is_margin_target ? `${fmtYuan(s.margin_net_buy)} / ${fmtYuan(s.margin_balance)}` : "非两融", s.margin_net_buy > 0 ? "c-up" : (s.margin_net_buy < 0 ? "c-down" : "")],
     ["营收 / 净利同比", `${fmtOpt(s.revenue_yoy_pct)} / ${fmtOpt(s.profit_yoy_pct)}`, s.is_loss_making ? "c-down" : ((s.profit_yoy_pct||0) >= 30 ? "c-up" : "")],
@@ -1409,6 +1502,7 @@ function openStockModal(code) {
     ${patternPill(s.seal_pattern)}
     ${tierPill(s.potential_tier)}
     <span class="pill pill-up">潜力分 ${Number(s.potential_score||0).toFixed(0)}</span>
+    ${s.ma_align_stage && s.ma_align_stage !== "未粘合" ? maAlignPill(s.ma_align_stage) : ''}
     ${s.anomaly_control_stage && s.anomaly_control_stage !== "安全区间" ? anomalyPill(s.anomaly_control_stage) : ''}
     ${s.on_lhb ? verdictPill(s.lhb_verdict) : ''}
   `;
@@ -1457,6 +1551,7 @@ function filterByConcept(concept) {
   document.getElementById("patternFilter").value = "";
   document.getElementById("boardFilter").value = "";
   document.getElementById("anomalyFilter").value = "";
+  document.getElementById("maAlignFilter").value = "";
   document.getElementById("searchInput").value = concept;
   renderZtTable();
 }

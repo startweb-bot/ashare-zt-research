@@ -173,6 +173,19 @@ def score_potential_stocks(
             score -= 3.0
             risks.append("均线空头反抽")
 
+        if s.ma_align_stage == "四线合一·刚突破":
+            score += 6.0
+            highlights.insert(0, "四线合一突破")
+        elif s.ma_align_stage == "四线合一·紧密粘合":
+            score += 4.0
+            highlights.append("四线紧密粘合")
+        elif s.ma_align_stage == "三线合一·刚突破":
+            score += 4.0
+            highlights.append("三线合一突破")
+        elif s.ma_align_stage == "三线合一·紧密粘合":
+            score += 2.0
+            highlights.append("三线紧密粘合")
+
         if s.anomaly_control_stage == "已触严重异动":
             score -= 10.0
             risks.insert(0, f"已触严重异动(10日偏离{s.dev_10d_pct:+.0f}%/30日{s.dev_30d_pct:+.0f}%)")

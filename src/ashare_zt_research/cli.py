@@ -482,6 +482,30 @@ def main(argv: list[str] | None = None) -> int:
                     f"| 基准:{st.anomaly_benchmark} 10日偏离{st.dev_10d_pct:+.1f}% / 30日偏离{st.dev_30d_pct:+.1f}% "
                     f"/ 10日异动{st.normal_anomaly_10d_count}/{st.normal_anomaly_10d_limit}次 | {cap_txt}"
                 )
+        ma_hits = [st for st in report.zt_stocks if st.ma_align_stage != "未粘合"]
+        if ma_hits:
+            ma_ord = {
+                "四线合一·刚突破": 0,
+                "四线合一·紧密粘合": 1,
+                "三线合一·刚突破": 2,
+                "三线合一·紧密粘合": 3,
+            }
+            ma_hits.sort(
+                key=lambda x: (
+                    ma_ord.get(x.ma_align_stage, 9),
+                    min(x.ma4_spread_pct, x.ma3_spread_pct),
+                )
+            )
+            print(f"\n🧲 四线合一 / 三线合一检测（共命中 {len(ma_hits)} 只涨停股）:")
+            for st in ma_hits:
+                is4 = st.ma_align_stage.startswith("四线")
+                cur_sp = st.ma4_spread_pct if is4 else st.ma3_spread_pct
+                pre_sp = st.ma4_pre_min_spread_pct if is4 else st.ma3_pre_min_spread_pct
+                tdays = st.ma4_tight_days_10d if is4 else st.ma3_tight_days_10d
+                print(
+                    f"  - [{st.ma_align_stage}] {st.name}({st.code}) {st.zt_stats_label} "
+                    f"| 当前离散{cur_sp:.1f}% / 突破前最紧{pre_sp:.1f}% / 近10日粘合{tdays}天 / 量比{st.vol_ratio_5d:.1f}x"
+                )
         red_alerts = [st for st in report.zt_stocks if st.reduce_warning]
         if red_alerts:
             print(f"\n🚨 减持/监管公告排雷预警（共 {len(red_alerts)} 只）:")

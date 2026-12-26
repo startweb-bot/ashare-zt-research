@@ -14,6 +14,7 @@ import akshare as ak
 import pandas as pd
 import requests
 
+from .ma_align import evaluate_ma_alignment
 from .models import IntradayBar
 
 CST = timezone(timedelta(hours=8))
@@ -884,7 +885,12 @@ class AShareFetcher:
         date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
         cache_path = self._day_cache_dir(date_yyyymmdd) / "kline" / f"{c}.json"
         cached = self._read_json_cache(cache_path)
-        if cached is not None and isinstance(cached, dict) and "recent_closes" in cached:
+        if (
+            cached is not None
+            and isinstance(cached, dict)
+            and "recent_closes" in cached
+            and "ma_align_stage" in cached
+        ):
             return cached
 
         sym = f"{code_to_market(c).lower()}{c}"
@@ -944,6 +950,7 @@ class AShareFetcher:
                 gain_10d = round((cur_close - base_10) / base_10 * 100.0, 2) if base_10 > 0 else 0.0
                 gain_30d = round((cur_close - base_30) / base_30 * 100.0, 2) if base_30 > 0 else 0.0
 
+                ma_align = evaluate_ma_alignment(rows)
                 res = {
                     "code": c,
                     "ma_status": ma_status,
@@ -953,6 +960,7 @@ class AShareFetcher:
                     "gain_10d_pct": gain_10d,
                     "gain_30d_pct": gain_30d,
                     "recent_closes": [[str(row[0])[:10], float(row[2])] for row in rows[-45:]],
+                    **ma_align,
                 }
                 self._write_json_cache(cache_path, res)
                 return res
