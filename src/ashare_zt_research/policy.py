@@ -2,12 +2,233 @@
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Any
 
 from .models import PolicyItem, PolicySectorSignal, StockZTDetail
 
 LEVEL_ORDER = {"S级·高层定调": 0, "A级·部委政策": 1, "B级·产业催化": 2}
+
+# National fiscal / state-capital funding rules: (channel_label, keywords)
+STATE_FUNDING_RULES: list[tuple[str, tuple[str, ...]]] = [
+    (
+        "特别国债/专项债",
+        (
+            "超长期特别国债",
+            "特别国债",
+            "地方政府专项债",
+            "专项债",
+            "增发国债",
+            "国债资金",
+            "两重建设资金",
+            "两新资金",
+            "发行国债",
+        ),
+    ),
+    (
+        "财政拨款/补贴",
+        (
+            "财政部下达",
+            "中央财政",
+            "财政补贴",
+            "财政资金",
+            "财政支出",
+            "财政拨款",
+            "财政投入",
+            "中央预算内投资",
+            "预算内投资",
+            "财政贴息",
+            "贴息",
+            "以旧换新补贴",
+            "消费补贴",
+            "购新补贴",
+            "育儿补贴",
+            "奖补资金",
+            "专项资金",
+            "转移支付",
+            "下达资金",
+            "安排资金",
+            "减税降费",
+            "财政支持",
+        ),
+    ),
+    (
+        "央行工具/信贷",
+        (
+            "再贷款",
+            "结构性货币政策工具",
+            "专项再贷款",
+            "政策性开发性金融工具",
+            "抵押补充贷款",
+            "PSL",
+            "释放长期流动性",
+            "信贷投放",
+            "专项贷款",
+            "中长期贷款",
+            "金融支持",
+            "降准",
+            "降息",
+        ),
+    ),
+    (
+        "国资基金/大基金",
+        (
+            "国家集成电路",
+            "大基金",
+            "国家创业投资引导基金",
+            "国家引导基金",
+            "引导基金",
+            "产业投资基金",
+            "政府投资基金",
+            "母基金",
+            "央企基金",
+            "国资基金",
+            "国新投资",
+            "中央汇金",
+            "平准基金",
+            "战略性新兴产业基金",
+            "未来产业基金",
+            "国家队",
+            "注资",
+            "增资",
+        ),
+    ),
+    (
+        "重大工程/投资",
+        (
+            "重大项目投资",
+            "重大工程投资",
+            "总投资",
+            "计划投资",
+            "新增投资",
+            "扩大有效投资",
+            "基建投资",
+            "电网投资",
+            "水利投资",
+            "铁路投资",
+            "算力投资",
+            "固定资产投资",
+            "投资规模",
+            "资本开支",
+            "项目清单",
+            "投资项目",
+        ),
+    ),
+]
+
+STRONG_FUNDING_TRIGGERS: tuple[str, ...] = (
+    "超长期特别国债",
+    "特别国债",
+    "地方政府专项债",
+    "专项债",
+    "中央预算内投资",
+    "预算内投资",
+    "财政部下达",
+    "中央财政",
+    "财政补贴",
+    "财政拨款",
+    "财政贴息",
+    "下达资金",
+    "安排资金",
+    "以旧换新补贴",
+    "购新补贴",
+    "奖补资金",
+    "专项资金",
+    "再贷款",
+    "大基金",
+    "国家创业投资引导基金",
+    "国家引导基金",
+    "政府投资基金",
+    "平准基金",
+    "中央汇金",
+    "注资",
+)
+
+# Context words around numbers that represent fines/company revenue rather than state funding
+NON_FUNDING_AMOUNT_CTX: tuple[str, ...] = (
+    "罚款",
+    "罚没",
+    "没收",
+    "涉案",
+    "欺诈",
+    "违法所得",
+    "被罚",
+    "营收",
+    "营业收入",
+    "净利润",
+    "市值",
+    "成交额",
+    "亏损",
+)
+
+_AMOUNT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(万亿元|万亿|亿元|亿|亿美元)")
+
+
+def detect_state_funding(title: str, content: str) -> dict[str, Any]:
+    """Detect whether a policy involves concrete state fiscal / capital investment and extract scale."""
+    text = f"{title} {content[:600]}"
+    matched_types: list[str] = []
+    for label, kws in STATE_FUNDING_RULES:
+        if any(k in text for k in kws):
+            matched_types.append(label)
+
+    # Extract monetary amounts that are NOT fines / company revenue noise
+    amounts: list[str] = []
+    max_yi = 0.0
+    if matched_types or any(k in text for k in ("投资", "资金", "基金", "补贴", "预算", "国债", "财政", "贷款", "拨款")):
+        for m in _AMOUNT_RE.finditer(text):
+            start = max(0, m.start() - 12)
+            end = min(len(text), m.end() + 10)
+            ctx = text[start:end]
+            if any(bad in ctx for bad in NON_FUNDING_AMOUNT_CTX):
+                continue
+            val = float(m.group(1))
+            unit = m.group(2)
+            if val <= 0:
+                continue
+            if "万亿" in unit:
+                yi_val = val * 10000.0
+                disp = f"{m.group(1)}万亿元"
+            elif "美元" in unit:
+                yi_val = val * 7.2
+                disp = f"{m.group(1)}亿美元"
+            else:
+                yi_val = val
+                disp = f"{m.group(1)}亿元"
+            if yi_val >= 1.0:
+                if disp not in amounts:
+                    amounts.append(disp)
+                if yi_val > max_yi:
+                    max_yi = yi_val
+
+    has_strong_kw = any(k in text for k in STRONG_FUNDING_TRIGGERS)
+    has_funding = bool(matched_types) or (max_yi >= 10.0 and any(k in text for k in ("中央", "国家", "财政", "政府", "央行", "部", "委")))
+
+    if not has_funding:
+        return {
+            "has_state_funding": False,
+            "funding_level": "",
+            "funding_types": [],
+            "funding_amounts": [],
+            "funding_amount_max_yi": 0.0,
+        }
+
+    if has_strong_kw or max_yi >= 10.0:
+        level = "💰强资金落地"
+    else:
+        level = "💵政策资金支持"
+
+    if not matched_types:
+        matched_types = ["重大工程/投资"]
+
+    return {
+        "has_state_funding": True,
+        "funding_level": level,
+        "funding_types": matched_types[:3],
+        "funding_amounts": amounts[:3],
+        "funding_amount_max_yi": round(max_yi, 2),
+    }
 
 S_LEVEL_KEYWORDS = (
     "习近平",
@@ -272,8 +493,8 @@ def _classify_policy_level(title: str, content: str, source: str) -> str | None:
             return "S级·高层定调"
         return "A级·部委政策"
 
-    # Flash news (CLS / Eastmoney): only grade S/A when the TITLE itself is a direct policy release
-    if source in ("财联社电报", "东财要闻"):
+    # Flash news (CLS / Eastmoney / THS): only grade S/A when the TITLE itself is a direct policy release
+    if source in ("财联社电报", "东财要闻", "同花顺快讯"):
         if any(k in title for k in S_LEVEL_KEYWORDS):
             return "S级·高层定调"
         if any(k in title for k in A_LEVEL_KEYWORDS):
@@ -377,8 +598,9 @@ def build_policy_radar(
             return
 
         sectors = _map_sectors(clean_title, clean_content)
-        # For flash news (noisy), require at least one concrete mapped sector
-        if source in ("财联社电报", "东财要闻") and not sectors:
+        funding = detect_state_funding(clean_title, clean_content)
+        # For flash news (noisy), require at least one concrete mapped sector OR explicit strong state funding
+        if source in ("财联社电报", "东财要闻", "同花顺快讯") and not sectors and not funding["has_state_funding"]:
             return
 
         seen_titles.add(dedup_key)
@@ -398,6 +620,11 @@ def build_policy_radar(
                 mapped_sectors=sectors or ["宏观综合"],
                 matched_zt_codes=zt_codes[:8],
                 matched_zt_names=zt_names[:8],
+                has_state_funding=bool(funding["has_state_funding"]),
+                funding_level=str(funding["funding_level"]),
+                funding_types=list(funding["funding_types"]),
+                funding_amounts=list(funding["funding_amounts"]),
+                funding_amount_max_yi=float(funding["funding_amount_max_yi"]),
             )
         )
 
@@ -428,23 +655,32 @@ def build_policy_radar(
             r.get("url", ""),
         )
 
-    # Sort: S-level > A-level > B-level, then source priority, then latest pub_date
-    source_order = {"新闻联播": 0, "中国政府网": 1, "部委政策库": 2, "财联社电报": 3, "东财要闻": 4}
+    # Sort: funding-backed strong items boosted within each level, then source priority, then latest pub_date
+    source_order = {"新闻联播": 0, "中国政府网": 1, "部委政策库": 2, "同花顺快讯": 3, "财联社电报": 4, "东财要闻": 5}
+    funding_order = {"💰强资金落地": 0, "💵政策资金支持": 1, "": 2}
+    raw_items.sort(key=lambda x: x.pub_date, reverse=True)
     raw_items.sort(
         key=lambda x: (
             LEVEL_ORDER.get(x.level, 9),
+            funding_order.get(x.funding_level, 2),
             source_order.get(x.source, 9),
-            x.pub_date,
         )
     )
-    # Reverse pub_date within same (level, source) cleanly
-    raw_items.sort(key=lambda x: x.pub_date, reverse=True)
-    raw_items.sort(key=lambda x: (LEVEL_ORDER.get(x.level, 9), source_order.get(x.source, 9)))
 
-    # Keep top 40 highest-signal policy items
-    items = raw_items[:40]
+    # Keep top 45 highest-signal policy items (ensuring all strong-funding items are preserved)
+    strong_items = [x for x in raw_items if x.funding_level == "💰强资金落地"]
+    other_items = [x for x in raw_items if x.funding_level != "💰强资金落地"]
+    items = (strong_items + other_items)[:45]
+    items.sort(
+        key=lambda x: (
+            funding_order.get(x.funding_level, 2) if x.funding_level == "💰强资金落地" and x.level != "B级·产业催化" else 1,
+            LEVEL_ORDER.get(x.level, 9),
+            funding_order.get(x.funding_level, 2),
+            source_order.get(x.source, 9),
+        )
+    )
 
-    # Aggregate PolicySectorSignal (policy-to-sector resonance)
+    # Aggregate PolicySectorSignal (policy-to-sector resonance + funding summary)
     by_sector: dict[str, list[PolicyItem]] = defaultdict(list)
     for it in items:
         for sec in it.mapped_sectors:
@@ -456,19 +692,30 @@ def build_policy_radar(
     for sec, plist in by_sector.items():
         top_lvl = min((p.level for p in plist), key=lambda lv: LEVEL_ORDER.get(lv, 9))
         zt_codes, zt_names = _match_zt_stocks_for_sectors([sec], zt_stocks)
+        f_items = [p for p in plist if p.has_state_funding]
+        has_strong = any(p.funding_level == "💰强资金落地" for p in f_items)
+        f_types = list(dict.fromkeys(ft for p in f_items for ft in p.funding_types))[:3]
+        f_amts = list(dict.fromkeys(am for p in f_items for am in p.funding_amounts))[:3]
+        # Prefer showing funding-backed policy titles first in sample_titles
+        ordered_p = sorted(plist, key=lambda p: (funding_order.get(p.funding_level, 2), LEVEL_ORDER.get(p.level, 9)))
         signals.append(
             PolicySectorSignal(
                 sector=sec,
                 policy_count=len(plist),
                 top_level=top_lvl,
-                sample_titles=[p.title for p in plist[:3]],
+                sample_titles=[p.title for p in ordered_p[:3]],
                 matched_zt_codes=zt_codes[:10],
                 matched_zt_names=zt_names[:10],
+                funding_policy_count=len(f_items),
+                has_strong_funding=has_strong,
+                funding_types=f_types,
+                funding_amounts=f_amts,
             )
         )
 
     signals.sort(
         key=lambda s: (
+            0 if s.has_strong_funding else (1 if s.funding_policy_count > 0 else 2),
             0 if s.matched_zt_codes else 1,
             LEVEL_ORDER.get(s.top_level, 9),
             -len(s.matched_zt_codes),

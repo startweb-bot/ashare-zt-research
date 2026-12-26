@@ -28,6 +28,7 @@ def score_potential_stocks(
 ) -> None:
     """In-place compute potential_score, potential_tier, potential_highlights & potential_risks."""
     policy_zt_set = {c for ps in policy_signals for c in ps.matched_zt_codes}
+    strong_funding_zt_set = {c for ps in policy_signals if ps.has_strong_funding for c in ps.matched_zt_codes}
     theme_size = {cl.theme: cl.count for cl in theme_clusters}
 
     for s in zt_stocks:
@@ -116,7 +117,10 @@ def score_potential_stocks(
         elif s.primary_theme != "独立/公告题材" and tsize >= 3:
             score += 4.0
 
-        if s.code in policy_zt_set:
+        if s.code in strong_funding_zt_set:
+            score += 6.0
+            highlights.append("国家资金政策共振")
+        elif s.code in policy_zt_set:
             score += 4.0
             highlights.append("国家政策共振")
 

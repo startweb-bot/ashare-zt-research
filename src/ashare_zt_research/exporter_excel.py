@@ -450,6 +450,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     pol_headers = [
         "序号",
         "政策级别",
+        "国家资金投入",
+        "资金投入方式",
+        "提及资金规模",
         "信息来源",
         "发布日期",
         "政策标题",
@@ -465,6 +468,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             [
                 i,
                 p.level,
+                p.funding_level or "方向定调",
+                " / ".join(p.funding_types),
+                "、".join(p.funding_amounts),
                 p.source,
                 p.pub_date,
                 p.title,
@@ -481,9 +487,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (5, 6, 7, 8, 9) else "center",
+                horizontal="left" if c_i in (4, 8, 9, 10, 11, 12) else "center",
                 vertical="center",
-                wrap_text=(c_i in (5, 6, 7, 8)),
+                wrap_text=(c_i in (4, 8, 9, 10, 11)),
             )
         if p.level.startswith("S级"):
             ws_pol.cell(row=r_i, column=2).font = RED_FONT
@@ -491,12 +497,19 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         elif p.level.startswith("A级"):
             ws_pol.cell(row=r_i, column=2).font = AMBER_FONT
             ws_pol.cell(row=r_i, column=2).fill = AMBER_BG
+        if p.funding_level == "💰强资金落地":
+            ws_pol.cell(row=r_i, column=3).font = RED_FONT
+            ws_pol.cell(row=r_i, column=3).fill = RED_BG
+            ws_pol.cell(row=r_i, column=5).font = RED_FONT
+        elif p.funding_level == "💵政策资金支持":
+            ws_pol.cell(row=r_i, column=3).font = AMBER_FONT
+            ws_pol.cell(row=r_i, column=3).fill = AMBER_BG
         if p.matched_zt_names:
-            ws_pol.cell(row=r_i, column=7).font = RED_FONT
+            ws_pol.cell(row=r_i, column=10).font = RED_FONT
 
-    ws_pol.freeze_panes = "E2"
+    ws_pol.freeze_panes = "F2"
     ws_pol.auto_filter.ref = f"A1:{get_column_letter(len(pol_headers))}{len(report.policy_items) + 1}"
-    _apply_table_widths(ws_pol, [6, 15, 13, 15, 38, 24, 24, 50, 32])
+    _apply_table_widths(ws_pol, [6, 15, 16, 20, 16, 13, 15, 38, 24, 24, 50, 32])
 
     # ------------------------------------------------------------------
     # Sheet 8: 潜力观察榜与资金流向 (Ranked by potential_score)

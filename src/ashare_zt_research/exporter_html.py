@@ -503,14 +503,23 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <!-- TAB 1.5: National Policy Radar -->
   <section id="tab-policy-tab" class="hidden">
+    <div class="panel" id="policyFundingPanel">
+      <div class="panel-title">💰 国家资金投入重点监测（真金白银财政 / 特别国债 / 专项债 / 再贷款 / 国资基金）<small id="policyFundingMeta">共捕获 {{ sentiment.policy_funding_count }} 条含国家资金投入政策（其中强资金落地 {{ sentiment.policy_strong_funding_count }} 条）</small></div>
+      <div class="theme-grid" id="policyFundingGrid"></div>
+    </div>
     <div class="panel">
-      <div class="panel-title">政策 → A股板块共振矩阵 <small>自动交叉印证当日涨停池个股，点击个股可看分时与龙虎榜</small></div>
+      <div class="panel-title">政策 → A股板块共振矩阵 <small>优先置顶含国家资金投入的受益板块，自动交叉印证当日涨停股</small></div>
       <div class="theme-grid" id="policySignalGrid"></div>
     </div>
     <div class="panel">
-      <div class="panel-title">国家政策、新闻联播与重磅要闻明细 <small>共 {{ sentiment.policy_count }} 条（S级高层定调 {{ sentiment.policy_s_count }} 条）</small></div>
+      <div class="panel-title">国家政策、新闻联播与重磅要闻明细 <small>共 {{ sentiment.policy_count }} 条（S级高层定调 {{ sentiment.policy_s_count }} 条 ｜ 国家资金投入 {{ sentiment.policy_funding_count }} 条）</small></div>
       <div class="filter-bar">
-        <input type="text" id="policySearch" placeholder="搜索政策标题 / 摘要 / 映射板块 / 共振涨停股..." />
+        <input type="text" id="policySearch" placeholder="搜索政策标题 / 摘要 / 资金金额 / 映射板块 / 共振涨停股..." />
+        <select id="policyFundingFilter">
+          <option value="">全部政策（含普通定调）</option>
+          <option value="funding_all">💰 仅国家资金投入政策</option>
+          <option value="funding_strong">🔥 仅强资金落地（国债/财政/补贴/大基金/大额投资）</option>
+        </select>
         <select id="policyLevelFilter">
           <option value="">全部政策级别</option>
           <option value="S级·高层定调">S级·高层定调</option>
@@ -830,6 +839,47 @@ function policyLevelPill(lv) {
   return `<span class="pill pill-blue">${esc(lv)}</span>`;
 }
 
+function policyFundingPill(lv) {
+  if (lv === "💰强资金落地") return `<span class="pill pill-up">${esc(lv)}</span>`;
+  if (lv === "💵政策资金支持") return `<span class="pill pill-amber">${esc(lv)}</span>`;
+  return "";
+}
+
+function renderPolicyFundingCards() {
+  const grid = document.getElementById("policyFundingGrid");
+  if (!grid) return;
+  const fItems = (REPORT_DATA.policy_items || []).filter(p => p.has_state_funding);
+  if (!fItems.length) {
+    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12px;color:var(--text-muted);">当期政策以方向定调与行业监管为主，暂未监测到新增明确财政拨款/特别国债/国资基金等大额国家资金投入公告。</div></div>`;
+    return;
+  }
+  grid.innerHTML = fItems.slice(0, 9).map(p => {
+    const titleHtml = p.url
+      ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:700;text-decoration:none;font-size:13px;">${esc(p.title)} ↗</a>`
+      : `<strong style="font-size:13px;">${esc(p.title)}</strong>`;
+    const typePills = (p.funding_types || []).map(t => `<span class="pill pill-amber" style="font-size:10.5px;">${esc(t)}</span>`).join(" ");
+    const amtPills = (p.funding_amounts || []).map(a => `<span class="pill pill-up" style="font-size:10.5px;">规模:${esc(a)}</span>`).join(" ");
+    const secPills = (p.mapped_sectors || []).map(s => `<span class="pill pill-blue" style="font-size:10.5px;">${esc(s)}</span>`).join(" ");
+    const ztChips = (p.matched_zt_codes || []).slice(0, 4).map(code => {
+      const s = stockByCode[code];
+      return s ? `<span class="pill pill-up" style="cursor:pointer;font-size:10.5px;" onclick="openStockModal('${s.code}')">${esc(s.name)}</span>` : "";
+    }).join(" ");
+    return `<div class="theme-card" style="${p.funding_level === '💰强资金落地' ? 'border-color:rgba(220,38,38,0.35);' : ''}">
+      <div class="theme-head" style="margin-bottom:6px;">
+        <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">${policyFundingPill(p.funding_level)} ${policyLevelPill(p.level)}</div>
+        <span style="font-size:11px;color:var(--text-muted);">${esc(p.source)} · ${esc(p.pub_date)}</span>
+      </div>
+      <div style="margin-bottom:6px;line-height:1.4;">${titleHtml}</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">${amtPills} ${typePills}</div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;line-height:1.45;">${esc((p.summary||'').slice(0, 110))}${(p.summary||'').length > 110 ? '…' : ''}</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+        <span style="font-size:11px;color:var(--text-muted);">受益板块:</span> ${secPills}
+        ${ztChips ? `<span style="font-size:11px;color:var(--text-muted);margin-left:4px;">涨停:</span> ${ztChips}` : ''}
+      </div>
+    </div>`;
+  }).join("");
+}
+
 function renderPolicySignalCard(sig) {
   const chips = (sig.matched_zt_codes || []).map(code => {
     const s = stockByCode[code];
@@ -842,17 +892,29 @@ function renderPolicySignalCard(sig) {
   const titlesHtml = (sig.sample_titles || []).slice(0, 2).map(t =>
     `<div style="font-size:12px;color:var(--text-muted);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(t)}">• ${esc(t)}</div>`
   ).join("");
-  return `<div class="theme-card">
+  const fundBadge = sig.has_strong_funding
+    ? `<span class="pill pill-up">💰强资金落地 (${sig.funding_policy_count}条)</span>`
+    : (sig.funding_policy_count > 0 ? `<span class="pill pill-amber">💵含资金支持 (${sig.funding_policy_count}条)</span>` : "");
+  const fundDetail = (sig.funding_policy_count > 0)
+    ? `<div style="font-size:11.5px;margin-bottom:6px;padding:3px 7px;border-radius:6px;background:var(--up-soft);color:var(--up);display:flex;flex-wrap:wrap;gap:6px;">
+        <span>渠道: ${esc((sig.funding_types||[]).join(' / ') || '国家资金支持')}</span>
+        ${(sig.funding_amounts||[]).length ? `<strong>规模: ${esc(sig.funding_amounts.join('、'))}</strong>` : ''}
+      </div>`
+    : "";
+  return `<div class="theme-card" style="${sig.has_strong_funding ? 'border-color:rgba(220,38,38,0.35);' : ''}">
     <div class="theme-head">
-      <div class="theme-name">${esc(sig.sector)} <span class="pill pill-gray">${sig.policy_count}条政策</span></div>
+      <div class="theme-name">${esc(sig.sector)} <span class="pill pill-gray">${sig.policy_count}条</span> ${fundBadge}</div>
       ${policyLevelPill(sig.top_level)}
     </div>
+    ${fundDetail}
     ${titlesHtml}
     <div class="chip-list" style="margin-top:8px;">
       ${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日暂无直接共振涨停股（可关注后续发酵）</span>'}
     </div>
   </div>`;
 }
+
+renderPolicyFundingCards();
 
 const policySignals = REPORT_DATA.policy_signals || [];
 document.getElementById("overviewPolicyGrid").innerHTML = policySignals.length
@@ -870,15 +932,18 @@ policySignals.forEach(sig => {
 
 function renderPolicyTable() {
   const q = (document.getElementById("policySearch").value || "").trim().toLowerCase();
+  const ff = (document.getElementById("policyFundingFilter") || {}).value || "";
   const lv = document.getElementById("policyLevelFilter").value;
   const src = document.getElementById("policySourceFilter").value;
   const sec = document.getElementById("policySectorFilter").value;
   const rows = (REPORT_DATA.policy_items || []).filter(p => {
+    if (ff === "funding_all" && !p.has_state_funding) return false;
+    if (ff === "funding_strong" && p.funding_level !== "💰强资金落地") return false;
     if (lv && p.level !== lv) return false;
     if (src && p.source !== src) return false;
     if (sec && !(p.mapped_sectors || []).includes(sec)) return false;
     if (q) {
-      const hay = [p.title, p.summary, p.source, ...(p.mapped_sectors||[]), ...(p.matched_zt_names||[])].join(" ").toLowerCase();
+      const hay = [p.title, p.summary, p.source, p.funding_level, ...(p.funding_types||[]), ...(p.funding_amounts||[]), ...(p.mapped_sectors||[]), ...(p.matched_zt_names||[])].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -888,6 +953,12 @@ function renderPolicyTable() {
     const titleHtml = p.url
       ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:700;text-decoration:none;">${esc(p.title)} ↗</a>`
       : `<strong>${esc(p.title)}</strong>`;
+    const fMetaHtml = p.has_state_funding
+      ? `<div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap;">
+          ${(p.funding_amounts || []).map(a => `<span class="pill pill-up" style="font-size:10.5px;">规模:${esc(a)}</span>`).join("")}
+          ${(p.funding_types || []).map(t => `<span class="pill pill-amber" style="font-size:10.5px;">${esc(t)}</span>`).join("")}
+        </div>`
+      : "";
     const secHtml = (p.mapped_sectors || []).map(s => `<span class="pill pill-blue" style="margin:2px;">${esc(s)}</span>`).join("");
     const ztHtml = (p.matched_zt_codes || []).map(code => {
       const s = stockByCode[code];
@@ -896,11 +967,13 @@ function renderPolicyTable() {
     return `<tr style="cursor:default;">
       <td class="center">
         <div>${policyLevelPill(p.level)}</div>
+        ${p.has_state_funding ? `<div style="margin-top:3px;">${policyFundingPill(p.funding_level)}</div>` : ''}
         <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${esc(p.source)}</div>
       </td>
       <td class="center" style="font-size:12px;color:var(--text-muted);">${esc(p.pub_date)}</td>
       <td style="max-width:460px;">
         <div>${titleHtml}</div>
+        ${fMetaHtml}
         <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;line-height:1.45;">${esc(p.summary)}</div>
       </td>
       <td style="max-width:210px;">${secHtml}</td>
@@ -908,9 +981,12 @@ function renderPolicyTable() {
     </tr>`;
   }).join("");
 }
-["policySearch", "policyLevelFilter", "policySourceFilter", "policySectorFilter"].forEach(id => {
-  document.getElementById(id).addEventListener("input", renderPolicyTable);
-  document.getElementById(id).addEventListener("change", renderPolicyTable);
+["policySearch", "policyFundingFilter", "policyLevelFilter", "policySourceFilter", "policySectorFilter"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener("input", renderPolicyTable);
+    el.addEventListener("change", renderPolicyTable);
+  }
 });
 renderPolicyTable();
 

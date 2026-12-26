@@ -1070,6 +1070,8 @@ def build_daily_report(
         lhb_inst_net_total=sum(x.inst_net_amount for x in lhb_stocks),
         policy_count=len(policy_items),
         policy_s_count=sum(1 for p in policy_items if p.level == "S级·高层定调"),
+        policy_funding_count=sum(1 for p in policy_items if p.has_state_funding),
+        policy_strong_funding_count=sum(1 for p in policy_items if p.funding_level == "💰强资金落地"),
         zt_main_net_total=sum(s.main_net_amount for s in zt_stocks),
         zt_super_net_total=sum(s.super_net_amount for s in zt_stocks),
         zt_pos_flow_count=sum(1 for s in zt_stocks if s.main_net_amount > 0),

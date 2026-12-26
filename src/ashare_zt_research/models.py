@@ -88,6 +88,12 @@ class PolicyItem:
     mapped_sectors: list[str] = field(default_factory=list)
     matched_zt_codes: list[str] = field(default_factory=list)
     matched_zt_names: list[str] = field(default_factory=list)
+    # National fiscal / capital investment detection (国家资金投入监测)
+    has_state_funding: bool = False
+    funding_level: str = ""  # 💰强资金落地 / 💵政策资金支持 / ""
+    funding_types: list[str] = field(default_factory=list)  # 特别国债/专项债 / 财政拨款/补贴 / 央行工具/信贷 / 国资基金/大基金 / 重大工程/投资
+    funding_amounts: list[str] = field(default_factory=list)  # 提取的具体金额表述，如 3000亿元 / 1.2万亿元
+    funding_amount_max_yi: float = 0.0  # 最大提及金额折合亿元
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -103,6 +109,10 @@ class PolicySectorSignal:
     sample_titles: list[str] = field(default_factory=list)
     matched_zt_codes: list[str] = field(default_factory=list)
     matched_zt_names: list[str] = field(default_factory=list)
+    funding_policy_count: int = 0
+    has_strong_funding: bool = False
+    funding_types: list[str] = field(default_factory=list)
+    funding_amounts: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -419,6 +429,8 @@ class MarketSentiment:
     lhb_inst_net_total: float = 0.0  # 上榜股机构合计净买额
     policy_count: int = 0  # 当期捕获国家政策与要闻数
     policy_s_count: int = 0  # S级高层定调数量
+    policy_funding_count: int = 0  # 含国家资金投入的政策条数
+    policy_strong_funding_count: int = 0  # 强资金落地（含明确金额/国债/补贴/大基金）条数
     zt_main_net_total: float = 0.0  # 涨停池主力合计净流入 (元)
     zt_super_net_total: float = 0.0  # 涨停池特大单合计净流入 (元)
     zt_pos_flow_count: int = 0  # 主力净流入涨停家数

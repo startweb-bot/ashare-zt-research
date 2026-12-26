@@ -623,10 +623,27 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  - 同花顺热榜涨停人气 Top5: {h_txt}")
 
     if report.policy_signals:
-        print(f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条）:")
+        print(
+            f"\n🏛️ 国家政策与板块共振 Top 5（共捕获 {s.policy_count} 条，S级 {s.policy_s_count} 条，"
+            f"含国家资金投入 {s.policy_funding_count} 条 / 强资金落地 {s.policy_strong_funding_count} 条）:"
+        )
         for ps in report.policy_signals[:5]:
             zt_txt = "、".join(ps.matched_zt_names[:5]) if ps.matched_zt_names else "暂无直接共振涨停"
-            print(f"  - {ps.sector} [{ps.top_level}, {ps.policy_count}条] → 共振涨停: {zt_txt}")
+            f_tag = (
+                f" [💰强资金{'·' + '、'.join(ps.funding_amounts[:2]) if ps.funding_amounts else ''}]"
+                if ps.has_strong_funding
+                else (f" [💵资金支持{ps.funding_policy_count}条]" if ps.funding_policy_count else "")
+            )
+            print(f"  - {ps.sector} [{ps.top_level}, {ps.policy_count}条]{f_tag} → 共振涨停: {zt_txt}")
+        funding_policies = [p for p in report.policy_items if p.has_state_funding]
+        if funding_policies:
+            print(f"\n💰 国家资金投入重点监测（共 {len(funding_policies)} 条，优先展示真金白银政策）:")
+            for p in funding_policies[:6]:
+                amt_s = f" 规模:{'、'.join(p.funding_amounts)}" if p.funding_amounts else ""
+                ft_s = "/".join(p.funding_types)
+                print(
+                    f"  - [{p.funding_level}|{ft_s}{amt_s}] {p.title} → 受益: {'、'.join(p.mapped_sectors)}"
+                )
 
     print("\n✅ 报告已生成:")
     print(f"  - 交互式 HTML 报告: {html_path.resolve()}")
