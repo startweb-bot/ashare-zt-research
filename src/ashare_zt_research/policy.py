@@ -93,6 +93,14 @@ STATE_FUNDING_RULES: list[tuple[str, tuple[str, ...]]] = [
             "战略性新兴产业基金",
             "未来产业基金",
             "国家队",
+            "宽基ETF",
+            "沪深300ETF",
+            "ETF净流入",
+            "ETF净申购",
+            "险资举牌",
+            "举牌",
+            "社保基金新进",
+            "公募调仓",
             "认缴出资",
             "认缴安排",
             "拟出资",
@@ -844,6 +852,15 @@ def build_policy_radar(
                 policy_count=len(plist),
                 top_level=top_lvl,
                 sample_titles=[p.title for p in ordered_p[:3]],
+                sample_items=[
+                    {
+                        "title": p.title,
+                        "pub_date": p.pub_date,
+                        "source": p.source,
+                        "funding_level": p.funding_level,
+                    }
+                    for p in ordered_p[:3]
+                ],
                 matched_zt_codes=zt_codes[:10],
                 matched_zt_names=zt_names[:10],
                 funding_policy_count=len(f_items),

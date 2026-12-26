@@ -12,6 +12,7 @@ from pathlib import Path
 import requests
 
 from .analyzer import build_daily_report, format_yuan
+from .big_money import fetch_big_money_radar
 from .exporter_excel import export_excel
 from .exporter_html import export_html
 from .exporter_pages import update_pages_site
@@ -371,6 +372,22 @@ def main(argv: list[str] | None = None) -> int:
             f"政府网/部委 {len(gov_rows)} 条｜财经电报 {len(flash_rows)} 条"
         )
 
+    # Big-money institutional holdings, ETF daily creation/redemption & CSI300 heavyweight moves
+    big_money_radar_raw: dict = {}
+    if not args.no_policy:
+        print("    正在拉取大资金持仓(公募/社保/险资/QFII)、ETF每日申赎调仓与沪深300权重股变动...")
+        big_money_radar_raw = fetch_big_money_radar(fetcher, date_yyyymmdd)
+        if big_money_radar_raw.get("enabled"):
+            ef = big_money_radar_raw.get("etf_flows") or {}
+            hw = big_money_radar_raw.get("heavyweights") or {}
+            ih = big_money_radar_raw.get("institutional_holdings") or {}
+            print(
+                f"    大资金/ETF/权重补全完成：ETF净申赎({ef.get('prev_date','')}→{ef.get('trade_date','')}) "
+                f"宽基 {ef.get('broad_net_yi',0):+.1f}亿 / 行业 {ef.get('sector_net_yi',0):+.1f}亿｜"
+                f"沪深300权重Top30 涨{hw.get('up_count',0)}跌{hw.get('down_count',0)} 主力{hw.get('total_main_net_yi',0):+.1f}亿｜"
+                f"四大机构重仓({ih.get('report_date','无')}) {len(ih.get('groups') or [])}组"
+            )
+
     # Tonghuashun (同花顺) zero-key sector fund flow & optional Fuyao official API enrichment
     ths_sector_raw: dict = {}
     fuyao_raw: dict = {}
@@ -431,6 +448,7 @@ def main(argv: list[str] | None = None) -> int:
         ths_sector_raw=ths_sector_raw,
         fuyao_raw=fuyao_raw,
         market_ma_scan_raw=market_ma_scan_raw,
+        big_money_radar_raw=big_money_radar_raw,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -453,6 +471,7 @@ def main(argv: list[str] | None = None) -> int:
             "policy_items": [p.to_dict() for p in report.policy_items],
             "policy_signals": [ps.to_dict() for ps in report.policy_signals],
             "ths_snapshot": report.ths_snapshot,
+            "big_money_radar": report.big_money_radar,
             "market_ma_scan_meta": report.market_ma_scan_meta,
             "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
         }
@@ -653,8 +672,44 @@ def main(argv: list[str] | None = None) -> int:
                 amt_s = f" 规模:{'、'.join(p.funding_amounts)}" if p.funding_amounts else ""
                 ft_s = "/".join(p.funding_types)
                 print(
-                    f"  - [{p.funding_level}|{ft_s}{amt_s}] {p.title} → 受益: {'、'.join(p.mapped_sectors)}"
+                    f"  - [{p.pub_date}] [{p.funding_level}|{ft_s}{amt_s}] {p.title} → 受益: {'、'.join(p.mapped_sectors)}"
                 )
+
+    bm = report.big_money_radar or {}
+    if bm.get("enabled"):
+        ef = bm.get("etf_flows") or {}
+        hw = bm.get("heavyweights") or {}
+        ih = bm.get("institutional_holdings") or {}
+        print("\n🏦 大资金持仓 · 基金/ETF 调仓 · 沪深300权重股变动:")
+        if ef.get("enabled"):
+            top_in = "、".join(f"{x['name']}({x['net_inflow_yi']:+.1f}亿)" for x in (ef.get("top_inflows") or [])[:4])
+            top_out = "、".join(f"{x['name']}({x['net_inflow_yi']:+.1f}亿)" for x in (ef.get("top_outflows") or [])[:3])
+            print(
+                f"  - ETF每日申赎 [{ef.get('prev_date')}→{ef.get('trade_date')}]: "
+                f"宽基 {ef.get('broad_net_yi',0):+.1f}亿 / 行业 {ef.get('sector_net_yi',0):+.1f}亿"
+            )
+            if top_in:
+                print(f"    · 净申购Top: {top_in}")
+            if top_out:
+                print(f"    · 净赎回Top: {top_out}")
+        if hw.get("enabled"):
+            boost = "、".join(f"{x['name']}[{x.get('industry','')}] ({x['pct_chg']:+.2f}%)" for x in (hw.get("top_boosters") or [])[:3])
+            drag = "、".join(f"{x['name']}[{x.get('industry','')}] ({x['pct_chg']:+.2f}%)" for x in (hw.get("top_draggers") or [])[:3])
+            print(
+                f"  - 沪深300权重Top30 [{hw.get('trade_date')} | 权重基准:{hw.get('weight_date')}]: "
+                f"涨{hw.get('up_count')}跌{hw.get('down_count')} 主力合计{hw.get('total_main_net_yi',0):+.1f}亿"
+            )
+            if boost:
+                print(f"    · 拉动护盘: {boost}")
+            if drag:
+                print(f"    · 拖累压盘: {drag}")
+        if ih.get("enabled"):
+            g_str = " ｜ ".join(
+                f"{g['label']}(前2: {'/'.join(x['name'] for x in g['items'][:2])})"
+                for g in (ih.get("groups") or [])
+                if g.get("items")
+            )
+            print(f"  - 四大机构重仓 [{ih.get('report_date')}]: {g_str}")
 
     print("\n✅ 报告已生成:")
     print(f"  - 交互式 HTML 报告: {html_path.resolve()}")

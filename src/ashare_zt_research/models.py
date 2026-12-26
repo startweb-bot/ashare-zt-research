@@ -108,6 +108,7 @@ class PolicySectorSignal:
     policy_count: int
     top_level: str  # S级·高层定调 / A级·部委政策 / B级·产业催化
     sample_titles: list[str] = field(default_factory=list)
+    sample_items: list[dict[str, str]] = field(default_factory=list)  # [{title, pub_date, source, funding_level}]
     matched_zt_codes: list[str] = field(default_factory=list)
     matched_zt_names: list[str] = field(default_factory=list)
     funding_policy_count: int = 0
@@ -500,5 +501,6 @@ class DailyResearchReport:
     session_counts: list[tuple[str, int]]
     ladder: dict[str, list[StockZTDetail]]
     ths_snapshot: dict[str, Any] = field(default_factory=dict)
+    big_money_radar: dict[str, Any] = field(default_factory=dict)
     market_ma_align_stocks: list[MarketMAAlignStock] = field(default_factory=list)
     market_ma_scan_meta: dict[str, Any] = field(default_factory=dict)

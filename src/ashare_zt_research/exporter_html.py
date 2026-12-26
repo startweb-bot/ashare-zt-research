@@ -507,6 +507,96 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="panel-title">💰 国家资金投入重点监测（财政拨款 / 特别国债 / 专项债 / 再贷款 / 国有大行与央企参设产业基金）<small id="policyFundingMeta">共捕获 {{ sentiment.policy_funding_count }} 条含国家资金投入政策（其中强资金落地 {{ sentiment.policy_strong_funding_count }} 条）</small></div>
       <div class="theme-grid" id="policyFundingGrid"></div>
     </div>
+
+    <div class="panel" id="bigMoneyRadarPanel">
+      <div class="panel-title">🏦 大资金持仓 · 基金/ETF 调仓 · 沪深300权重股变动监测 <small id="bigMoneyMeta">追踪沪市 ETF 每日净申赎、沪深300核心权重股异动与公募/社保/险资/QFII最新重仓调仓（全部标注精确日期与所属板块）</small></div>
+
+      <div style="margin-bottom:16px;" id="bmEtfSection">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="font-size:13.5px;font-weight:700;">📊 基金与 ETF 每日资金申赎调仓（官方份额变动 × 当日净值）</div>
+          <div id="bmEtfDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
+        </div>
+        <div id="bmEtfSummaryBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
+        <div class="grid-2" style="margin-bottom:0;" id="bmEtfGrid"></div>
+      </div>
+
+      <div style="margin-bottom:16px;padding-top:14px;border-top:1px solid var(--border);" id="bmHwSection">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="font-size:13.5px;font-weight:700;">⚖️ 沪深300 核心权重股每日变动与主力资金调仓（Top 30 权重）</div>
+          <div id="bmHwDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
+        </div>
+        <div class="grid-2" style="margin-bottom:10px;" id="bmHwHighlightGrid"></div>
+        <div class="filter-bar" style="margin-bottom:8px;">
+          <input type="text" id="bmHwSearch" placeholder="搜索权重股代码 / 名称 / 行业 / 概念 / 变动信号..." />
+          <select id="bmHwSort">
+            <option value="rank">按沪深300权重排序</option>
+            <option value="abs_impact">按指数拉动/拖累影响排序</option>
+            <option value="main_net_desc">按主力净流入排序</option>
+            <option value="main_net_asc">按主力净流出排序</option>
+            <option value="pct_desc">按当日涨幅排序</option>
+            <option value="pct_asc">按当日跌幅排序</option>
+          </select>
+          <span id="bmHwCount" style="color:var(--text-muted);font-size:12px;"></span>
+        </div>
+        <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+          <table style="font-size:12px;">
+            <thead>
+              <tr>
+                <th class="center">权重#</th>
+                <th>股票 / 代码</th>
+                <th>所属板块 / 概念</th>
+                <th class="num">沪深300权重</th>
+                <th class="num">当日涨跌</th>
+                <th class="num">指数贡献</th>
+                <th class="num">当日主力净额</th>
+                <th class="num">近5日主力</th>
+                <th class="num">成交额</th>
+                <th class="center">变动信号</th>
+                <th class="center">数据日期</th>
+              </tr>
+            </thead>
+            <tbody id="bmHwTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="padding-top:14px;border-top:1px solid var(--border);" id="bmInstSection">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="font-size:13.5px;font-weight:700;">🏛️ 四大类大资金最新持仓与调仓动向（公募基金 / 社保基金 / 险资 / QFII）</div>
+          <div id="bmInstDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
+        </div>
+        <div class="filter-bar" style="margin-bottom:8px;">
+          <div id="bmInstTabs" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+          <select id="bmInstActFilter">
+            <option value="">全部持仓动作</option>
+            <option value="add">🔥 仅增仓 / 新进调仓</option>
+            <option value="cut">📉 仅减仓调仓</option>
+          </select>
+          <input type="text" id="bmInstSearch" placeholder="搜索代码 / 名称 / 行业 / 概念..." />
+          <span id="bmInstCount" style="color:var(--text-muted);font-size:12px;"></span>
+        </div>
+        <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+          <table style="font-size:12px;">
+            <thead>
+              <tr>
+                <th class="center">#</th>
+                <th>股票 / 代码</th>
+                <th>所属板块 / 概念</th>
+                <th class="center">持仓机构家数</th>
+                <th class="num">持股市值(亿)</th>
+                <th class="num">占流通股</th>
+                <th class="center">本季调仓方向</th>
+                <th class="num">变动市值(亿)</th>
+                <th class="num">持股变动</th>
+                <th class="center">报告期日期</th>
+              </tr>
+            </thead>
+            <tbody id="bmInstTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <div class="panel">
       <div class="panel-title">政策 → A股板块共振矩阵 <small>优先置顶含国家资金投入的受益板块，自动交叉印证当日涨停股</small></div>
       <div class="theme-grid" id="policySignalGrid"></div>
@@ -888,7 +978,10 @@ function renderPolicyFundingCards() {
     return `<div class="theme-card" style="${p.funding_level === '💰强资金落地' ? 'border-color:rgba(220,38,38,0.35);' : ''}">
       <div class="theme-head" style="margin-bottom:6px;">
         <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">${policyFundingPill(p.funding_level)} ${policyLevelPill(p.level)}</div>
-        <span style="font-size:11px;color:var(--text-muted);">${esc(p.source)} · ${esc(p.pub_date)}</span>
+        <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+          <span class="pill pill-gray" style="font-size:10.5px;">📅 ${esc(p.pub_date || REPORT_DATA.trade_date)}</span>
+          <span style="font-size:11px;color:var(--text-muted);">${esc(p.source)}</span>
+        </div>
       </div>
       <div style="margin-bottom:6px;line-height:1.4;">${titleHtml}</div>
       <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">${amtPills} ${typePills}</div>
@@ -910,9 +1003,15 @@ function renderPolicySignalCard(sig) {
       <span class="meta">${esc(s.zt_stats_label)}</span>
     </div>`;
   }).join("");
-  const titlesHtml = (sig.sample_titles || []).slice(0, 2).map(t =>
-    `<div style="font-size:12px;color:var(--text-muted);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(t)}">• ${esc(t)}</div>`
-  ).join("");
+  const sampleItems = (sig.sample_items && sig.sample_items.length)
+    ? sig.sample_items.slice(0, 3)
+    : (sig.sample_titles || []).slice(0, 2).map(t => ({ title: t, pub_date: REPORT_DATA.trade_date || "", source: "" }));
+  const titlesHtml = sampleItems.map(it => {
+    const dtTxt = (it.pub_date || REPORT_DATA.trade_date || "").slice(0, 10);
+    return `<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc((dtTxt ? '[' + dtTxt + '] ' : '') + it.title)}">
+      ${dtTxt ? `<span class="pill pill-gray" style="font-size:10px;padding:0 4px;margin-right:4px;">${esc(dtTxt)}</span>` : ''}${esc(it.title)}
+    </div>`;
+  }).join("");
   const fundBadge = sig.has_strong_funding
     ? `<span class="pill pill-up">💰强资金落地 (${sig.funding_policy_count}条)</span>`
     : (sig.funding_policy_count > 0 ? `<span class="pill pill-amber">💵含资金支持 (${sig.funding_policy_count}条)</span>` : "");
@@ -993,9 +1092,11 @@ function renderPolicyTable() {
         ${p.has_state_funding ? `<div style="margin-top:3px;">${policyFundingPill(p.funding_level)}</div>` : ''}
         <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${esc(p.source)}</div>
       </td>
-      <td class="center" style="font-size:12px;color:var(--text-muted);">${esc(p.pub_date)}</td>
+      <td class="center" style="font-size:11.5px;white-space:nowrap;">
+        <span class="pill pill-gray" style="font-size:10.5px;">📅 ${esc(p.pub_date || REPORT_DATA.trade_date)}</span>
+      </td>
       <td style="max-width:460px;">
-        <div>${titleHtml}</div>
+        <div><span style="font-size:11px;color:var(--text-muted);margin-right:4px;">[${esc((p.pub_date || REPORT_DATA.trade_date || '').slice(0, 10))}]</span>${titleHtml}</div>
         ${fMetaHtml}
         <div style="font-size:11.5px;color:var(--text-muted);margin-top:3px;line-height:1.45;">${esc(p.summary)}</div>
       </td>
@@ -1012,6 +1113,222 @@ function renderPolicyTable() {
   }
 });
 renderPolicyTable();
+
+// Render Big-Money Holdings, ETF Daily Rebalancing & CSI300 Heavyweights inside Policy Radar
+let activeInstGroupKey = "public_fund";
+
+function renderBigMoneyRadar() {
+  const panel = document.getElementById("bigMoneyRadarPanel");
+  const bm = REPORT_DATA.big_money_radar || {};
+  if (!panel) return;
+  if (!bm.enabled) {
+    panel.classList.add("hidden");
+    return;
+  }
+
+  // 1. ETF Daily Creation/Redemption Flows
+  const ef = bm.etf_flows || {};
+  const etfSec = document.getElementById("bmEtfSection");
+  if (ef.enabled) {
+    const dtBadge = document.getElementById("bmEtfDateBadge");
+    if (dtBadge) dtBadge.innerHTML = `<span class="pill pill-blue">📅 份额对比：${esc(ef.prev_date)} → ${esc(ef.trade_date)}</span>`;
+    const bar = document.getElementById("bmEtfSummaryBar");
+    if (bar) {
+      const fmtFlow = (v) => `${v >= 0 ? '+' : ''}${Number(v).toFixed(2)}亿`;
+      const bPills = (ef.broad_summary || []).slice(0, 5).map(b =>
+        `<span class="pill ${b.net_inflow_yi >= 0 ? 'pill-up' : 'pill-gray'}" style="font-size:11px;">${esc(b.category)} ${fmtFlow(b.net_inflow_yi)}</span>`
+      ).join("");
+      bar.innerHTML = `
+        <span class="pill ${ef.total_net_yi >= 0 ? 'pill-up' : 'pill-amber'}">沪市股票ETF合计净申赎 ${fmtFlow(ef.total_net_yi)}</span>
+        <span class="pill ${ef.broad_net_yi >= 0 ? 'pill-up' : 'pill-gray'}">宽基ETF ${fmtFlow(ef.broad_net_yi)}</span>
+        <span class="pill ${ef.sector_net_yi >= 0 ? 'pill-blue' : 'pill-gray'}">行业主题ETF ${fmtFlow(ef.sector_net_yi)}</span>
+        <span class="pill pill-gray">净申购 ${ef.inflow_count} 只 / 净赎回 ${ef.outflow_count} 只</span>
+        ${bPills}
+      `;
+    }
+    const buildEtfRows = (arr, isIn) => (arr || []).map(x => `
+      <tr style="cursor:default;">
+        <td>
+          <div style="font-weight:700;">${esc(x.name)}</div>
+          <div style="font-size:11px;color:var(--text-muted);">${esc(x.code)} · 规模${Number(x.aum_yi||0).toFixed(1)}亿</div>
+        </td>
+        <td><span class="pill ${x.category.startsWith('宽基') ? 'pill-purple' : 'pill-blue'}" style="font-size:10.5px;">${esc(x.category)}</span></td>
+        <td class="num ${x.pct_chg >= 0 ? 'c-up' : 'c-down'}">${fmtPct(x.pct_chg)}</td>
+        <td class="num ${isIn ? 'c-up' : 'c-down'}" style="font-weight:700;">${x.net_inflow_yi >= 0 ? '+' : ''}${Number(x.net_inflow_yi).toFixed(2)}亿</td>
+        <td class="num" style="font-size:11px;color:var(--text-muted);">${x.share_chg_yi >= 0 ? '+' : ''}${Number(x.share_chg_yi).toFixed(2)}亿份</td>
+        <td class="center" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${esc(x.trade_date)}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="6" class="center" style="color:var(--text-muted);">当日无显著记录</td></tr>`;
+
+    document.getElementById("bmEtfGrid").innerHTML = `
+      <div class="theme-card">
+        <div class="theme-head"><div class="theme-name">🔥 ETF 净申购 Top 10（大资金加仓）</div><span class="pill pill-up">📅 ${esc(ef.trade_date)}</span></div>
+        <div class="table-wrap"><table style="font-size:11.5px;"><thead><tr><th>ETF名称 / 规模</th><th>所属赛道</th><th class="num">涨跌</th><th class="num">估算净申购</th><th class="num">份额变动</th><th class="center">日期</th></tr></thead><tbody>${buildEtfRows(ef.top_inflows, true)}</tbody></table></div>
+      </div>
+      <div class="theme-card">
+        <div class="theme-head"><div class="theme-name">❄️ ETF 净赎回 Top 10（大资金减仓）</div><span class="pill pill-amber">📅 ${esc(ef.trade_date)}</span></div>
+        <div class="table-wrap"><table style="font-size:11.5px;"><thead><tr><th>ETF名称 / 规模</th><th>所属赛道</th><th class="num">涨跌</th><th class="num">估算净赎回</th><th class="num">份额变动</th><th class="center">日期</th></tr></thead><tbody>${buildEtfRows(ef.top_outflows, false)}</tbody></table></div>
+      </div>
+    `;
+  } else if (etfSec) {
+    etfSec.classList.add("hidden");
+  }
+
+  // 2. CSI300 Heavyweight Moves
+  const hw = bm.heavyweights || {};
+  const hwSec = document.getElementById("bmHwSection");
+  if (hw.enabled) {
+    const dtBadge = document.getElementById("bmHwDateBadge");
+    if (dtBadge) {
+      dtBadge.innerHTML = `<span class="pill pill-blue">📅 交易日：${esc(hw.trade_date)}</span> <span class="pill pill-gray">权重基准：${esc(hw.weight_date || '-')}</span> <span class="pill ${hw.total_main_net_yi >= 0 ? 'pill-up' : 'pill-amber'}">Top30主力合计 ${hw.total_main_net_yi >= 0 ? '+' : ''}${Number(hw.total_main_net_yi).toFixed(2)}亿 (涨${hw.up_count}/跌${hw.down_count})</span>`;
+    }
+    const buildHwChips = (arr, isUp) => (arr || []).map(x => `
+      <div class="stock-chip" style="cursor:default;">
+        <span class="nm">${esc(x.name)}</span>${sectorMicroTag(x.industry, (x.concepts||[])[0] || "")}
+        <span class="pill ${isUp ? 'pill-up' : 'pill-gray'}" style="font-size:10.5px;${!isUp ? 'color:var(--down);' : ''}">${fmtPct(x.pct_chg)}</span>
+        <span class="meta">权重${Number(x.weight_pct).toFixed(2)}% · 主力${fmtYuan(x.main_net_amount)}</span>
+      </div>
+    `).join("") || `<span style="font-size:11.5px;color:var(--text-muted);">—</span>`;
+
+    document.getElementById("bmHwHighlightGrid").innerHTML = `
+      <div class="theme-card">
+        <div class="theme-head"><div class="theme-name">📈 权重护盘拉动指数 Top 4</div><span class="pill pill-up">📅 ${esc(hw.trade_date)}</span></div>
+        <div class="chip-list">${buildHwChips(hw.top_boosters, true)}</div>
+      </div>
+      <div class="theme-card">
+        <div class="theme-head"><div class="theme-name">📉 权重压盘拖累指数 Top 4</div><span class="pill pill-amber">📅 ${esc(hw.trade_date)}</span></div>
+        <div class="chip-list">${buildHwChips(hw.top_draggers, false)}</div>
+      </div>
+    `;
+    renderHeavyweightTable();
+  } else if (hwSec) {
+    hwSec.classList.add("hidden");
+  }
+
+  // 3. Institutional Quarterly Holdings (公募/社保/险资/QFII)
+  const ih = bm.institutional_holdings || {};
+  const ihSec = document.getElementById("bmInstSection");
+  if (ih.enabled && (ih.groups || []).length) {
+    const dtBadge = document.getElementById("bmInstDateBadge");
+    if (dtBadge) dtBadge.innerHTML = `<span class="pill pill-purple">📅 机构季报持仓期：${esc(ih.report_date)}</span>`;
+    const tabWrap = document.getElementById("bmInstTabs");
+    activeInstGroupKey = ih.groups[0].key;
+    const renderTabs = () => {
+      tabWrap.innerHTML = ih.groups.map(g => `
+        <button type="button" class="pill ${g.key === activeInstGroupKey ? 'pill-blue' : 'pill-gray'}" style="cursor:pointer;border:none;padding:5px 10px;font-size:12px;${g.key === activeInstGroupKey ? 'background:var(--blue);color:#fff;' : ''}" data-gkey="${esc(g.key)}">
+          ${esc(g.label)} (${g.items.length}只 · 增/新${g.add_count})
+        </button>
+      `).join("");
+      tabWrap.querySelectorAll("button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeInstGroupKey = btn.dataset.gkey;
+          renderTabs();
+          renderInstTable();
+        });
+      });
+    };
+    renderTabs();
+    renderInstTable();
+  } else if (ihSec) {
+    ihSec.classList.add("hidden");
+  }
+}
+
+function renderHeavyweightTable() {
+  const hw = (REPORT_DATA.big_money_radar || {}).heavyweights || {};
+  const all = hw.items || [];
+  const q = ((document.getElementById("bmHwSearch") || {}).value || "").trim().toLowerCase();
+  const sk = (document.getElementById("bmHwSort") || {}).value || "rank";
+  let rows = all.filter(x => {
+    if (!q) return true;
+    const hay = [x.code, x.name, x.industry, ...(x.concepts||[]), x.signal_tag].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+  rows.sort((a, b) => {
+    if (sk === "abs_impact") return Math.abs(b.index_impact_bps) - Math.abs(a.index_impact_bps);
+    if (sk === "main_net_desc") return b.main_net_amount - a.main_net_amount;
+    if (sk === "main_net_asc") return a.main_net_amount - b.main_net_amount;
+    if (sk === "pct_desc") return b.pct_chg - a.pct_chg;
+    if (sk === "pct_asc") return a.pct_chg - b.pct_chg;
+    return a.rank - b.rank;
+  });
+  const cntEl = document.getElementById("bmHwCount");
+  if (cntEl) cntEl.textContent = `显示 ${rows.length} / ${all.length} 只`;
+  const tbody = document.getElementById("bmHwTbody");
+  if (!tbody) return;
+  tbody.innerHTML = rows.map(x => {
+    const cPills = (x.concepts || []).slice(0, 2).map(c =>
+      `<span class="pill pill-blue" style="font-size:10px;padding:1px 4px;margin:1px 2px 0 0;">${esc(c)}</span>`
+    ).join("");
+    const sigCls = x.signal_tag.includes("拉升") || x.signal_tag.includes("净入") ? "pill-up"
+      : (x.signal_tag.includes("砸盘") || x.signal_tag.includes("净出") ? "pill-amber" : "pill-gray");
+    return `<tr style="cursor:default;">
+      <td class="center"><strong>#${x.rank}</strong></td>
+      <td><strong>${esc(x.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(x.code)}</span></td>
+      <td><div style="font-weight:600;">${esc(x.industry || '—')}</div><div>${cPills}</div></td>
+      <td class="num" style="font-weight:600;">${Number(x.weight_pct).toFixed(2)}%</td>
+      <td class="num ${x.pct_chg >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${fmtPct(x.pct_chg)}</td>
+      <td class="num ${x.index_impact_bps >= 0 ? 'c-up' : 'c-down'}">${x.index_impact_bps >= 0 ? '+' : ''}${Number(x.index_impact_bps).toFixed(2)}</td>
+      <td class="num ${x.main_net_amount >= 0 ? 'c-up' : 'c-down'}" style="font-weight:700;">${fmtYuan(x.main_net_amount)}</td>
+      <td class="num">
+        <div class="${x.main_net_5d >= 0 ? 'c-up' : 'c-down'}">${fmtYuan(x.main_net_5d)}</div>
+        <div style="font-size:10.5px;color:var(--text-muted);">5日${x.pos_days_5d}天净入</div>
+      </td>
+      <td class="num">${fmtYuan(x.turnover_amount)}</td>
+      <td class="center"><span class="pill ${sigCls}" style="font-size:10.5px;">${esc(x.signal_tag)}</span></td>
+      <td class="center" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${esc(x.trade_date)}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderInstTable() {
+  const ih = (REPORT_DATA.big_money_radar || {}).institutional_holdings || {};
+  const grp = (ih.groups || []).find(g => g.key === activeInstGroupKey) || (ih.groups || [])[0];
+  if (!grp) return;
+  const q = ((document.getElementById("bmInstSearch") || {}).value || "").trim().toLowerCase();
+  const af = (document.getElementById("bmInstActFilter") || {}).value || "";
+  const rows = (grp.items || []).filter(x => {
+    if (af === "add" && !["增仓", "新进"].includes(x.change_action)) return false;
+    if (af === "cut" && x.change_action !== "减仓") return false;
+    if (q) {
+      const hay = [x.code, x.name, x.industry, ...(x.concepts||[]), x.change_action].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const cntEl = document.getElementById("bmInstCount");
+  if (cntEl) cntEl.textContent = `显示 ${rows.length} / ${(grp.items||[]).length} 只（${grp.label}）`;
+  const tbody = document.getElementById("bmInstTbody");
+  if (!tbody) return;
+  tbody.innerHTML = rows.map((x, idx) => {
+    const cPills = (x.concepts || []).slice(0, 2).map(c =>
+      `<span class="pill pill-blue" style="font-size:10px;padding:1px 4px;margin:1px 2px 0 0;">${esc(c)}</span>`
+    ).join("");
+    const actCls = x.change_action === "新进" ? "pill-up" : (x.change_action === "增仓" ? "pill-blue" : (x.change_action === "减仓" ? "pill-amber" : "pill-gray"));
+    return `<tr style="cursor:default;">
+      <td class="center">${idx + 1}</td>
+      <td><strong>${esc(x.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(x.code)}</span></td>
+      <td><div style="font-weight:600;">${esc(x.industry || '—')}</div><div>${cPills}</div></td>
+      <td class="center">${x.org_count} 家</td>
+      <td class="num" style="font-weight:700;">${Number(x.hold_value_yi||0).toFixed(2)}亿</td>
+      <td class="num">${Number(x.free_ratio_pct||0).toFixed(2)}%</td>
+      <td class="center"><span class="pill ${actCls}">${esc(x.change_action)}</span></td>
+      <td class="num ${x.change_value_yi >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${x.change_value_yi >= 0 ? '+' : ''}${Number(x.change_value_yi||0).toFixed(2)}亿</td>
+      <td class="num ${x.change_ratio_pct >= 0 ? 'c-up' : 'c-down'}">${fmtPct(x.change_ratio_pct||0)}</td>
+      <td class="center" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">📅 ${esc(x.report_date)}</td>
+    </tr>`;
+  }).join("");
+}
+
+["bmHwSearch", "bmHwSort"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) { el.addEventListener("input", renderHeavyweightTable); el.addEventListener("change", renderHeavyweightTable); }
+});
+["bmInstSearch", "bmInstActFilter"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) { el.addEventListener("input", renderInstTable); el.addEventListener("change", renderInstTable); }
+});
+renderBigMoneyRadar();
 
 // Render Ladder
 const ladderBox = document.getElementById("ladderBox");
@@ -2172,6 +2489,7 @@ def export_html(report: DailyResearchReport, output_path: Path | str) -> Path:
             for cl in report.theme_clusters
         ],
         "ths_snapshot": report.ths_snapshot,
+        "big_money_radar": report.big_money_radar,
         "market_ma_scan_meta": report.market_ma_scan_meta,
         "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
         "industry_counts": report.industry_counts,

@@ -927,5 +927,107 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         [6, 11, 16, 10, 12, 10, 16, 13, 14, 28, 9, 11, 10, 11, 9, 11, 11, 12, 13, 12, 10, 11, 11, 10, 12, 9, 9, 9, 9, 48],
     )
 
+    # ------------------------------------------------------------------
+    # Sheet 12: 大资金持仓与ETF权重变动
+    # ------------------------------------------------------------------
+    bm = report.big_money_radar or {}
+    ws_bm = wb.create_sheet("大资金持仓与ETF权重变动")
+    bm_headers = [
+        "类别",
+        "代码",
+        "名称",
+        "所属板块/行业",
+        "核心概念/细分",
+        "关键指标1(权重/规模/家数)",
+        "关键指标2(涨跌/市值)",
+        "资金/调仓变动",
+        "份额/比例变动",
+        "方向/信号标记",
+        "数据日期",
+    ]
+    ws_bm.append(bm_headers)
+    _style_header_row(ws_bm, 1, len(bm_headers))
+
+    ef = bm.get("etf_flows") or {}
+    for direction_lbl, arr in [("ETF净申购(加仓)", ef.get("top_inflows") or []), ("ETF净赎回(减仓)", ef.get("top_outflows") or [])]:
+        for x in arr:
+            ws_bm.append(
+                [
+                    direction_lbl,
+                    x.get("code", ""),
+                    x.get("name", ""),
+                    x.get("category", ""),
+                    f"净值 {x.get('nav', 0)}",
+                    f"规模 {x.get('aum_yi', 0):.1f}亿",
+                    f"{x.get('pct_chg', 0):+.2f}%",
+                    f"{x.get('net_inflow_yi', 0):+.2f}亿",
+                    f"{x.get('share_chg_yi', 0):+.2f}亿份",
+                    "大资金申购" if direction_lbl.startswith("ETF净申购") else "大资金赎回",
+                    f"{x.get('prev_date', '')}→{x.get('trade_date', '')}",
+                ]
+            )
+
+    hw = bm.get("heavyweights") or {}
+    for x in hw.get("items") or []:
+        ws_bm.append(
+            [
+                "沪深300权重Top30",
+                x.get("code", ""),
+                x.get("name", ""),
+                x.get("industry", ""),
+                "、".join(x.get("concepts") or []),
+                f"权重 {x.get('weight_pct', 0):.2f}%",
+                f"{x.get('pct_chg', 0):+.2f}% (贡献{x.get('index_impact_bps', 0):+.2f})",
+                f"主力 {format_yuan(x.get('main_net_amount', 0))}",
+                f"5日 {format_yuan(x.get('main_net_5d', 0))}",
+                x.get("signal_tag", ""),
+                f"{x.get('trade_date', '')} (权重:{x.get('weight_date', '')})",
+            ]
+        )
+
+    ih = bm.get("institutional_holdings") or {}
+    for grp in ih.get("groups") or []:
+        glbl = grp.get("label", "机构重仓")
+        for x in grp.get("items") or []:
+            ws_bm.append(
+                [
+                    glbl,
+                    x.get("code", ""),
+                    x.get("name", ""),
+                    x.get("industry", ""),
+                    "、".join(x.get("concepts") or []),
+                    f"{x.get('org_count', 0)}家机构",
+                    f"市值 {x.get('hold_value_yi', 0):.2f}亿 (占流{x.get('free_ratio_pct', 0):.2f}%)",
+                    f"变动 {x.get('change_value_yi', 0):+.2f}亿",
+                    f"{x.get('change_ratio_pct', 0):+.2f}%",
+                    x.get("change_action", ""),
+                    x.get("report_date", ""),
+                ]
+            )
+
+    for r_i in range(2, ws_bm.max_row + 1):
+        ws_bm.row_dimensions[r_i].height = 24
+        cat_val = str(ws_bm.cell(row=r_i, column=1).value or "")
+        sig_val = str(ws_bm.cell(row=r_i, column=10).value or "")
+        for c_i in range(1, len(bm_headers) + 1):
+            cell = ws_bm.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (3, 4, 5, 7, 8) else "center",
+                vertical="center",
+                wrap_text=(c_i in (3, 5)),
+            )
+        if "申购" in cat_val or sig_val in ("新进", "增仓", "🔥权重拉升护盘", "💰大资金净入"):
+            ws_bm.cell(row=r_i, column=10).font = RED_FONT
+            ws_bm.cell(row=r_i, column=10).fill = RED_BG
+        elif "赎回" in cat_val or sig_val in ("减仓", "⚠️权重放量砸盘", "📉大资金净出"):
+            ws_bm.cell(row=r_i, column=10).font = AMBER_FONT
+            ws_bm.cell(row=r_i, column=10).fill = AMBER_BG
+
+    ws_bm.freeze_panes = "D2"
+    ws_bm.auto_filter.ref = f"A1:{get_column_letter(len(bm_headers))}{ws_bm.max_row}"
+    _apply_table_widths(ws_bm, [18, 10, 24, 15, 24, 15, 22, 16, 16, 15, 22])
+
     wb.save(out)
     return out
