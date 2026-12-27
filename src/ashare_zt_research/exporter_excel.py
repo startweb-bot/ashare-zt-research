@@ -1045,6 +1045,47 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 ]
             )
 
+    nt = bm.get("national_team") or {}
+    wg = nt.get("weight_guard") or {}
+    for x in wg.get("items") or []:
+        ws_bm.append(
+            [
+                f"国家队护盘·{x.get('group', '')}",
+                x.get("code", ""),
+                x.get("name", ""),
+                x.get("group", ""),
+                "国家队权重护盘阵地",
+                f"现价 {x.get('close_price', 0):.2f}",
+                f"{x.get('pct_chg', 0):+.2f}%",
+                f"主力 {format_yuan(x.get('main_net_amount', 0))}",
+                f"5日 {format_yuan(x.get('main_net_5d', 0))}",
+                x.get("signal_tag", ""),
+                x.get("trade_date", ""),
+            ]
+        )
+
+    for camp in nt.get("camps") or []:
+        clbl = str(camp.get("label") or "国家队重仓")
+        for x in camp.get("items") or []:
+            act = x.get("change_action", "不变")
+            dsh = float(x.get("delta_shares_wan") or 0.0)
+            dsh_str = "新进建仓" if act == "新进" else (f"{dsh:+.1f}万股" if dsh else "持股不变")
+            ws_bm.append(
+                [
+                    f"国家队·{clbl}",
+                    x.get("code", ""),
+                    x.get("name", ""),
+                    x.get("industry", ""),
+                    "、".join(x.get("concepts") or []),
+                    x.get("holders_text", ""),
+                    f"市值 {x.get('hold_value_yi', 0):.2f}亿 (占流{x.get('free_ratio_pct', 0):.2f}%)",
+                    dsh_str,
+                    f"主体数 {x.get('holder_count', 1)}",
+                    act,
+                    x.get("report_date", ""),
+                ]
+            )
+
     for r_i in range(2, ws_bm.max_row + 1):
         ws_bm.row_dimensions[r_i].height = 24
         cat_val = str(ws_bm.cell(row=r_i, column=1).value or "")
@@ -1058,10 +1099,10 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 vertical="center",
                 wrap_text=(c_i in (3, 5)),
             )
-        if "申购" in cat_val or sig_val in ("新进", "增仓", "🔥权重拉升护盘", "💰大资金净入"):
+        if "申购" in cat_val or sig_val in ("新进", "增仓", "🔥权重拉升护盘", "💰大资金净入", "🛡️ 权重拉升护盘", "📈 逆势/稳健托底"):
             ws_bm.cell(row=r_i, column=10).font = RED_FONT
             ws_bm.cell(row=r_i, column=10).fill = RED_BG
-        elif "赎回" in cat_val or sig_val in ("减仓", "⚠️权重放量砸盘", "📉大资金净出"):
+        elif "赎回" in cat_val or sig_val in ("减仓", "⚠️权重放量砸盘", "📉大资金净出", "📉 权重回调承压"):
             ws_bm.cell(row=r_i, column=10).font = AMBER_FONT
             ws_bm.cell(row=r_i, column=10).fill = AMBER_BG
 

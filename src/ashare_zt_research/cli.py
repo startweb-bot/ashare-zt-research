@@ -384,11 +384,14 @@ def main(argv: list[str] | None = None) -> int:
             ef = big_money_radar_raw.get("etf_flows") or {}
             hw = big_money_radar_raw.get("heavyweights") or {}
             ih = big_money_radar_raw.get("institutional_holdings") or {}
+            nt = big_money_radar_raw.get("national_team") or {}
+            nt_camps = nt.get("camps") or []
             print(
                 f"    大资金/ETF/权重补全完成：ETF净申赎({ef.get('prev_date','')}→{ef.get('trade_date','')}) "
                 f"宽基 {ef.get('broad_net_yi',0):+.1f}亿 / 行业 {ef.get('sector_net_yi',0):+.1f}亿｜"
                 f"沪深300权重Top30 涨{hw.get('up_count',0)}跌{hw.get('down_count',0)} 主力{hw.get('total_main_net_yi',0):+.1f}亿｜"
-                f"四大机构重仓({ih.get('report_date','无')}) {len(ih.get('groups') or [])}组"
+                f"四大机构重仓({ih.get('report_date','无')}) {len(ih.get('groups') or [])}组｜"
+                f"国家队专项({nt.get('report_date','无')}) {len(nt_camps)}大阵营"
             )
 
     # Tonghuashun (同花顺) zero-key sector fund flow & optional Fuyao official API enrichment
@@ -741,6 +744,21 @@ def main(argv: list[str] | None = None) -> int:
                 if g.get("items")
             )
             print(f"  - 四大机构重仓 [{ih.get('report_date')}]: {g_str}")
+        nt = bm.get("national_team") or {}
+        if nt.get("enabled"):
+            eg = nt.get("broad_etf_guard") or {}
+            wg = nt.get("weight_guard") or {}
+            print(
+                f"  - 国家队护盘监测 [{nt.get('trade_date')}]: {eg.get('signal_label','')} (宽基{eg.get('broad_net_yi',0):+.1f}亿) ｜ "
+                f"{wg.get('signal_label','')} (六大行均涨{wg.get('bank_avg_pct',0):+.2f}% / 14权重主力{wg.get('main_net_yi',0):+.1f}亿)"
+            )
+            c_str = " ｜ ".join(
+                f"{c['label']}({c['total_count']}只,新/增{c['add_count']})"
+                for c in (nt.get("camps") or [])
+                if c.get("items")
+            )
+            if c_str:
+                print(f"  - 国家队五大阵营持仓 [{nt.get('report_date')}]: {c_str}")
 
     ct = report.counter_trend_resisters or {}
     if ct.get("enabled"):

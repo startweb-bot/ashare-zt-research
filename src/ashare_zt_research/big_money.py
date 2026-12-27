@@ -616,23 +616,554 @@ def _fetch_institutional_holdings(fetcher: AShareFetcher, date_yyyymmdd: str) ->
     return res
 
 
+# Core National Team heavyweight guard basket: Big-6 State Banks, State Insurers, Central SOE pillars
+NATIONAL_TEAM_GUARD_BASKET: list[tuple[str, str, str]] = [
+    ("601398", "工商银行", "国有大行"),
+    ("601288", "农业银行", "国有大行"),
+    ("601988", "中国银行", "国有大行"),
+    ("601939", "建设银行", "国有大行"),
+    ("601328", "交通银行", "国有大行"),
+    ("601658", "邮储银行", "国有大行"),
+    ("601628", "中国人寿", "国资险资"),
+    ("601318", "中国平安", "险资权重"),
+    ("601336", "新华保险", "国资险资"),
+    ("601601", "中国太保", "国资险资"),
+    ("600941", "中国移动", "中字头央企"),
+    ("601857", "中国石油", "中字头央企"),
+    ("600028", "中国石化", "中字头央企"),
+    ("600900", "长江电力", "中字头央企"),
+]
+
+
+def _short_nt_holder_label(raw_name: str) -> str:
+    """Shorten verbose official National Team / institutional holder names for readable UI display."""
+    s = str(raw_name or "").strip()
+    if "中央汇金投资" in s:
+        return "中央汇金投资"
+    if "中央汇金资产" in s:
+        return "中央汇金资管"
+    if "中国证券金融" in s:
+        return "中国证金"
+    if "国新投资" in s:
+        return "国新投资"
+    if "国新宏盛" in s:
+        return "国新宏盛(国新系)"
+    if "中国诚通" in s:
+        return "中国诚通"
+    if "国家集成电路产业投资基金二期" in s:
+        return "国家大基金二期(芯片)"
+    if "国家集成电路产业投资基金三期" in s:
+        return "国家大基金三期(芯片)"
+    if "国家集成电路产业投资基金" in s:
+        return "国家大基金一期(芯片)"
+    if "中国互联网投资基金" in s:
+        return "中国互联网投资基金(网安)"
+    if "鸿鹄志远" in s:
+        return "鸿鹄志远(人寿+新华试点)"
+    if "中国人寿保险" in s:
+        return "中国人寿"
+    if "新华人寿" in s:
+        return "新华人寿"
+    if "中国人民财产保险" in s or "中国人民保险" in s:
+        return "中国人保"
+    if "中国平安人寿" in s:
+        return "平安人寿"
+    if "基本养老保险基金" in s:
+        return s.replace("基本养老保险基金", "养老金")
+    if "全国社保基金" in s:
+        return s.replace("全国社保基金", "社保")
+    if "社保基金" in s:
+        idx = s.find("社保基金")
+        return s[idx:]
+    return s[:16]
+
+
+def _parse_holder_change(raw_chg: Any) -> tuple[str, float]:
+    """Parse Eastmoney HOLD_NUM_CHANGE into (action_label, numeric_share_delta)."""
+    s = str(raw_chg or "").strip()
+    if not s or s == "不变":
+        return "不变", 0.0
+    if s == "新进":
+        return "新进", 0.0
+    try:
+        v = float(s.replace(",", ""))
+        if v > 0:
+            return "增仓", v
+        if v < 0:
+            return "减仓", v
+    except Exception:
+        pass
+    return "不变", 0.0
+
+
+def _query_freeholders_em(
+    sess: requests.Session,
+    filter_expr: str,
+    page_size: int = 80,
+) -> list[dict[str, Any]]:
+    """Query Eastmoney RPT_F10_EH_FREEHOLDERS safely."""
+    try:
+        r = sess.get(
+            "https://datacenter-web.eastmoney.com/api/data/v1/get",
+            params={
+                "reportName": "RPT_F10_EH_FREEHOLDERS",
+                "columns": (
+                    "SECURITY_CODE,SECURITY_NAME_ABBR,HOLDER_NAME,HOLDER_TYPE,"
+                    "HOLD_NUM,FREE_HOLDNUM_RATIO,HOLD_NUM_CHANGE,HOLDER_MARKET_CAP,END_DATE"
+                ),
+                "filter": filter_expr,
+                "pageSize": str(page_size),
+                "pageNumber": "1",
+                "sortColumns": "HOLDER_MARKET_CAP",
+                "sortTypes": "-1",
+            },
+            timeout=10,
+        )
+        return (r.json().get("result") or {}).get("data") or []
+    except Exception:
+        return []
+
+
+def _fetch_national_team_radar(
+    fetcher: AShareFetcher,
+    date_yyyymmdd: str,
+    etf_flows: dict[str, Any],
+    heavyweights: dict[str, Any],
+) -> dict[str, Any]:
+    """Build dedicated National Team monitor:
+    1) Daily Huijin/Guoxin broad-ETF sweep & State-bank/SOE weight guard;
+    2) Quarterly official holdings across 5 camps:
+       Huijin/CSF/Guoxin/Chengtong, National Big Funds (IC/Cyber), Social Security, Pension, State Insurers/Honghu.
+    """
+    date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
+    res: dict[str, Any] = {
+        "enabled": False,
+        "trade_date": date_dash,
+        "report_date": "",
+        "broad_etf_guard": {},
+        "weight_guard": {},
+        "camps": [],
+    }
+
+    # 1A. Broad-based & Central-SOE ETF sweep signal (Huijin / Guoxin primary tool)
+    broad_net = float(etf_flows.get("broad_net_yi") or 0.0)
+    all_in = etf_flows.get("top_inflows") or []
+    all_out = etf_flows.get("top_outflows") or []
+    core_etf_in = [
+        x for x in all_in
+        if str(x.get("category", "")).startswith("宽基·") or "央企" in str(x.get("name", "")) or "红利" in str(x.get("name", ""))
+    ][:6]
+    core_etf_out = [
+        x for x in all_out
+        if str(x.get("category", "")).startswith("宽基·") or "央企" in str(x.get("name", ""))
+    ][:4]
+    max_single_in = max((float(x.get("net_inflow_yi") or 0.0) for x in core_etf_in), default=0.0)
+    if broad_net >= 50.0 or max_single_in >= 30.0:
+        etf_sig = "🛡️ 宽基ETF显著放量扫货护盘"
+        etf_sig_level = "strong"
+    elif broad_net >= 15.0:
+        etf_sig = "📈 宽基ETF温和净申购托底"
+        etf_sig_level = "positive"
+    elif broad_net <= -30.0:
+        etf_sig = "⚠️ 宽基ETF出现大额净赎回"
+        etf_sig_level = "warn"
+    else:
+        etf_sig = "⚖️ 宽基ETF申赎总体平稳"
+        etf_sig_level = "neutral"
+
+    broad_etf_guard = {
+        "enabled": bool(etf_flows.get("enabled")),
+        "trade_date": etf_flows.get("trade_date") or date_dash,
+        "prev_date": etf_flows.get("prev_date") or "",
+        "broad_net_yi": broad_net,
+        "signal_label": etf_sig,
+        "signal_level": etf_sig_level,
+        "broad_summary": etf_flows.get("broad_summary") or [],
+        "core_inflows": core_etf_in,
+        "core_outflows": core_etf_out,
+    }
+
+    # 1B. State-bank / State-insurer / Central-SOE heavyweight guard basket
+    hw_by_code = {str(x.get("code", "")): x for x in (heavyweights.get("items") or [])}
+    missing_codes = [c for c, _, _ in NATIONAL_TEAM_GUARD_BASKET if c not in hw_by_code]
+    extra_quotes: dict[str, dict[str, float]] = {}
+    extra_flows: dict[str, dict[str, Any]] = {}
+    if missing_codes:
+        is_latest = True
+        try:
+            latest_closed = fetcher.resolve_trade_date(None, require_closed=True)
+            is_latest = date_yyyymmdd == latest_closed
+        except Exception:
+            pass
+        if is_latest:
+            syms = [f"sh{c}" if c.startswith(("6", "9")) else f"sz{c}" for c in missing_codes]
+            try:
+                rq = requests.get(
+                    f"https://qt.gtimg.cn/q={','.join(syms)}",
+                    headers={"User-Agent": "Mozilla/5.0"},
+                    timeout=10,
+                )
+                rq.encoding = "gbk"
+                for line in rq.text.splitlines():
+                    if '="' not in line:
+                        continue
+                    parts = line.split('="', 1)[1].rstrip('";').split("~")
+                    if len(parts) < 46:
+                        continue
+                    c = str(parts[2]).zfill(6)
+                    extra_quotes[c] = {
+                        "close_price": round(float(parts[3] or 0.0), 2),
+                        "pct_chg": round(float(parts[32] or 0.0), 2),
+                        "turnover_amount": round(float(parts[37] or 0.0) * 1e4, 2),
+                    }
+            except Exception:
+                pass
+        else:
+            k_url = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get"
+            for c in missing_codes:
+                sym = f"sh{c}" if c.startswith(("6", "9")) else f"sz{c}"
+                try:
+                    rk = requests.get(k_url, params={"param": f"{sym},day,,,30,qfq"}, timeout=8)
+                    d_obj = (rk.json().get("data") or {}).get(sym) or {}
+                    raw = d_obj.get("qfqday") or d_obj.get("day") or []
+                    rows = [x for x in raw if len(x) >= 6 and str(x[0])[:10] <= date_dash]
+                    if len(rows) >= 2 and str(rows[-1][0])[:10] == date_dash:
+                        cl, pre = float(rows[-1][2]), float(rows[-2][2])
+                        extra_quotes[c] = {
+                            "close_price": round(cl, 2),
+                            "pct_chg": round((cl - pre) / pre * 100.0, 2) if pre > 0 else 0.0,
+                            "turnover_amount": round(float(rows[-1][5]) * 100.0 * cl, 2),
+                        }
+                except Exception:
+                    continue
+        try:
+            extra_flows = fetcher.fetch_batch_fund_flow(missing_codes, date_yyyymmdd)
+        except Exception:
+            extra_flows = {}
+
+    guard_items: list[dict[str, Any]] = []
+    for code, name, group_lbl in NATIONAL_TEAM_GUARD_BASKET:
+        if code in hw_by_code:
+            h = hw_by_code[code]
+            pct = float(h.get("pct_chg") or 0.0)
+            cl = float(h.get("close_price") or 0.0)
+            amt = float(h.get("turnover_amount") or 0.0)
+            m_net = float(h.get("main_net_amount") or 0.0)
+            m_5d = float(h.get("main_net_5d") or 0.0)
+        else:
+            q = extra_quotes.get(code) or {}
+            ff = extra_flows.get(code) or {}
+            ff_d = ff.get("day") or {}
+            pct = float(q.get("pct_chg") or 0.0)
+            cl = float(q.get("close_price") or 0.0)
+            amt = float(q.get("turnover_amount") or 0.0)
+            m_net = float(ff_d.get("main_net") or 0.0)
+            m_5d = float(ff.get("main_net_5d") or 0.0)
+
+        if pct >= 0.8 and m_net >= 5e7:
+            g_sig = "🛡️ 权重拉升护盘"
+        elif pct >= 0 and m_net > 0:
+            g_sig = "📈 逆势/稳健托底"
+        elif pct <= -1.2 and m_net <= -5e7:
+            g_sig = "📉 权重回调承压"
+        else:
+            g_sig = "平稳运行"
+
+        guard_items.append(
+            {
+                "code": code,
+                "name": name,
+                "group": group_lbl,
+                "close_price": cl,
+                "pct_chg": pct,
+                "turnover_amount": amt,
+                "main_net_amount": m_net,
+                "main_net_5d": m_5d,
+                "signal_tag": g_sig,
+                "trade_date": date_dash,
+            }
+        )
+
+    bank_items = [x for x in guard_items if x["group"] == "国有大行"]
+    bank_avg_pct = round(sum(x["pct_chg"] for x in bank_items) / len(bank_items), 2) if bank_items else 0.0
+    bank_main_yi = round(sum(x["main_net_amount"] for x in bank_items) / 1e8, 2)
+    guard_up = sum(1 for x in guard_items if x["pct_chg"] > 0)
+    guard_avg_pct = round(sum(x["pct_chg"] for x in guard_items) / len(guard_items), 2) if guard_items else 0.0
+    guard_main_yi = round(sum(x["main_net_amount"] for x in guard_items) / 1e8, 2)
+
+    if guard_up >= 9 and (guard_main_yi >= 3.0 or bank_avg_pct >= 0.3):
+        w_sig = "🛡️ 银行/险资/中字头合力护盘托底"
+        w_level = "strong"
+    elif guard_up >= 7 or bank_avg_pct >= 0:
+        w_sig = "📈 权重阵地偏稳有承接"
+        w_level = "positive"
+    else:
+        w_sig = "📉 权重阵地同步回调整固"
+        w_level = "neutral"
+
+    weight_guard = {
+        "enabled": bool(guard_items),
+        "trade_date": date_dash,
+        "up_count": guard_up,
+        "total_count": len(guard_items),
+        "avg_pct": guard_avg_pct,
+        "main_net_yi": guard_main_yi,
+        "bank_avg_pct": bank_avg_pct,
+        "bank_main_yi": bank_main_yi,
+        "signal_label": w_sig,
+        "signal_level": w_level,
+        "items": guard_items,
+    }
+
+    # 2. Quarterly official holdings across 5 National Team camps (RPT_F10_EH_FREEHOLDERS)
+    sess = requests.Session()
+    sess.headers.update({"User-Agent": "Mozilla/5.0", "Referer": "http://data.eastmoney.com/"})
+    q_candidates = _latest_quarter_candidates(date_yyyymmdd)
+    chosen_q = ""
+    probe_huijin: list[dict[str, Any]] = []
+    for qd in q_candidates:
+        probe_huijin = _query_freeholders_em(
+            sess,
+            f"(END_DATE='{qd}')(HOLDER_NAME=\"中央汇金资产管理有限责任公司\")",
+            page_size=40,
+        )
+        if probe_huijin:
+            chosen_q = qd
+            break
+
+    camps_out: list[dict[str, Any]] = []
+    if chosen_q:
+        camp_specs: list[tuple[str, str, str, list[tuple[str, int]]]] = [
+            (
+                "huijin_guoxin",
+                "🏛️ 汇金/证金/国新诚通",
+                "中央汇金投资与资管、中国证金、国新投资/国新宏盛及中国诚通最新流通重仓与新进增持",
+                [
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中央汇金投资有限责任公司\")", 20),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中央汇金资产管理有限责任公司\")", 30),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国证券金融股份有限公司\")", 30),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国新投资有限公司\")", 35),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国新宏盛投资(北京)有限公司\")", 35),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国诚通控股集团有限公司\")", 35),
+                ],
+            ),
+            (
+                "big_fund",
+                "💾 国家大基金(芯片/网安)",
+                "国家集成电路产业投资基金(一期/二期)及中国互联网投资基金(网安大基金)最新官方重仓与变动",
+                [
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金股份有限公司\")", 40),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"华芯投资管理有限责任公司-国家集成电路产业投资基金二期股份有限公司\")", 30),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金二期股份有限公司\")", 20),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金三期股份有限公司\")", 20),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国互联网投资基金(有限合伙)\")", 20),
+                ],
+            ),
+            (
+                "social_security",
+                "🛡️ 全国社保基金",
+                "全国社保基金各组合最新前十大流通重仓与新进/增仓标的（左侧价值与高成长风向标）",
+                [
+                    (f"(END_DATE='{chosen_q}')(HOLDER_TYPE=\"全国社保基金\")", 140),
+                ],
+            ),
+            (
+                "pension",
+                "👴 基本养老金",
+                "基本养老保险基金各组合最新前十大流通重仓与新进/增仓标的（稳健绝对收益长线资金）",
+                [
+                    (f"(END_DATE='{chosen_q}')(HOLDER_TYPE=\"基本养老基金\")", 120),
+                ],
+            ),
+            (
+                "state_insurance",
+                "🏢 国资险资/鸿鹄基金",
+                "鸿鹄志远长期改革试点基金(人寿+新华)及中国人寿/新华人寿/人保/平安人寿等国资险资重仓动向",
+                [
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国丰兴华(北京)私募基金管理有限公司-鸿鹄志远(上海)私募投资基金有限公司\")", 25),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国人寿保险股份有限公司-传统-普通保险产品-005L-CT001沪\")", 60),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"新华人寿保险股份有限公司-分红-个人分红-018L-FH002沪\")", 40),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"新华人寿保险股份有限公司-传统-普通保险产品-018L-CT001沪\")", 30),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国人民财产保险股份有限公司-传统-普通保险产品-008C-CT001沪\")", 30),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国平安人寿保险股份有限公司-传统-普通保险产品\")", 40),
+                ],
+            ),
+        ]
+
+        raw_by_camp: dict[str, list[dict[str, Any]]] = {}
+        all_nt_codes: list[str] = []
+
+        for c_key, c_label, c_desc, queries in camp_specs:
+            rows: list[dict[str, Any]] = []
+            for flt, psz in queries:
+                if c_key == "huijin_guoxin" and "中央汇金资产管理有限责任公司" in flt:
+                    rows.extend(probe_huijin)
+                else:
+                    rows.extend(_query_freeholders_em(sess, flt, page_size=psz))
+                    time.sleep(0.06)
+
+            # Aggregate by stock code within this camp
+            by_code: dict[str, dict[str, Any]] = {}
+            for r in rows:
+                code = str(r.get("SECURITY_CODE") or "").zfill(6)
+                name = str(r.get("SECURITY_NAME_ABBR") or "").strip()
+                if not code or not name or name.startswith(("ST", "*ST")):
+                    continue
+                h_short = _short_nt_holder_label(str(r.get("HOLDER_NAME") or ""))
+                mv_yi = float(r.get("HOLDER_MARKET_CAP") or 0.0) / 1e8
+                fr_pct = float(r.get("FREE_HOLDNUM_RATIO") or 0.0)
+                act, delta_sh = _parse_holder_change(r.get("HOLD_NUM_CHANGE"))
+
+                rec = by_code.get(code)
+                if rec is None:
+                    rec = {
+                        "code": code,
+                        "name": name,
+                        "holders": [],
+                        "hold_value_yi": 0.0,
+                        "free_ratio_pct": 0.0,
+                        "delta_shares": 0.0,
+                        "actions": set(),
+                        "is_honghu": False,
+                        "report_date": str(r.get("END_DATE") or chosen_q)[:10],
+                    }
+                    by_code[code] = rec
+                if h_short and h_short not in rec["holders"]:
+                    rec["holders"].append(h_short)
+                if "鸿鹄" in h_short:
+                    rec["is_honghu"] = True
+                rec["hold_value_yi"] += mv_yi
+                rec["free_ratio_pct"] += fr_pct
+                rec["delta_shares"] += delta_sh
+                rec["actions"].add(act)
+
+            parsed_list: list[dict[str, Any]] = []
+            for rec in by_code.values():
+                acts = rec["actions"]
+                if "新进" in acts:
+                    final_act = "新进"
+                elif rec["delta_shares"] > 0 or ("增仓" in acts and "减仓" not in acts):
+                    final_act = "增仓"
+                elif rec["delta_shares"] < 0 or "减仓" in acts:
+                    final_act = "减仓"
+                else:
+                    final_act = "不变"
+
+                parsed_list.append(
+                    {
+                        "code": rec["code"],
+                        "name": rec["name"],
+                        "holders_text": "、".join(rec["holders"][:3]) + (f" 等{len(rec['holders'])}个" if len(rec["holders"]) > 3 else ""),
+                        "holder_count": len(rec["holders"]),
+                        "hold_value_yi": round(rec["hold_value_yi"], 2),
+                        "free_ratio_pct": round(rec["free_ratio_pct"], 2),
+                        "change_action": final_act,
+                        "delta_shares_wan": round(rec["delta_shares"] / 1e4, 2),
+                        "is_honghu": rec["is_honghu"],
+                        "report_date": rec["report_date"],
+                    }
+                )
+
+            # Pick balanced top holdings: priority for Honghu/BigFund + Top 10 by value + Top 6 new/added
+            if c_key == "state_insurance":
+                priority = sorted([x for x in parsed_list if x["is_honghu"]], key=lambda x: -x["hold_value_yi"])
+                seen = {x["code"] for x in priority}
+                top_val = [x for x in sorted(parsed_list, key=lambda x: -x["hold_value_yi"]) if x["code"] not in seen][:8]
+                seen.update(x["code"] for x in top_val)
+                top_add = [
+                    x for x in sorted(parsed_list, key=lambda x: (-1 if x["change_action"] == "新进" else 0, -x["hold_value_yi"]))
+                    if x["code"] not in seen and x["change_action"] in ("新进", "增仓")
+                ][:6]
+                picked = priority + top_val + top_add
+            elif c_key == "big_fund":
+                # Keep up to 24 Big Fund stocks (sorted by value, always keeping 网安/互联网基金 & 新进)
+                picked = sorted(
+                    parsed_list,
+                    key=lambda x: (
+                        0 if "互联网" in x["holders_text"] else 1,
+                        -x["hold_value_yi"],
+                    ),
+                )[:24]
+            else:
+                top_val = sorted(parsed_list, key=lambda x: -x["hold_value_yi"])[:12]
+                seen = {x["code"] for x in top_val}
+                top_add = [
+                    x for x in sorted(parsed_list, key=lambda x: (0 if x["change_action"] == "新进" else 1, -x["hold_value_yi"]))
+                    if x["code"] not in seen and x["change_action"] in ("新进", "增仓")
+                ][:8]
+                picked = top_val + top_add
+
+            raw_by_camp[c_key] = picked
+            all_nt_codes.extend(x["code"] for x in picked)
+
+        uniq_nt = list(dict.fromkeys(all_nt_codes))
+        nt_cmap: dict[str, dict[str, Any]] = {}
+        if uniq_nt:
+            nt_cmap, _ = fetcher.fetch_batch_details(
+                [(c, 0.0) for c in uniq_nt],
+                date_yyyymmdd,
+                fetch_intraday=False,
+                fetch_concepts=True,
+            )
+
+        for c_key, c_label, c_desc, _ in camp_specs:
+            picked = raw_by_camp.get(c_key) or []
+            for x in picked:
+                ci = nt_cmap.get(x["code"]) or {}
+                x["industry"] = str(ci.get("industry") or "").strip()
+                x["concepts"] = [t for t in (ci.get("concepts") or []) if len(t) <= 12][:3]
+                x.pop("is_honghu", None)
+            add_cnt = sum(1 for x in picked if x["change_action"] in ("新进", "增仓"))
+            cut_cnt = sum(1 for x in picked if x["change_action"] == "减仓")
+            camps_out.append(
+                {
+                    "key": c_key,
+                    "label": c_label,
+                    "desc": c_desc,
+                    "report_date": chosen_q,
+                    "total_count": len(picked),
+                    "add_count": add_cnt,
+                    "cut_count": cut_cnt,
+                    "items": picked,
+                }
+            )
+
+    res.update(
+        {
+            "enabled": bool(broad_etf_guard.get("enabled") or weight_guard.get("enabled") or any(c["items"] for c in camps_out)),
+            "report_date": chosen_q,
+            "broad_etf_guard": broad_etf_guard,
+            "weight_guard": weight_guard,
+            "camps": camps_out,
+        }
+    )
+    return res
+
+
 def fetch_big_money_radar(fetcher: AShareFetcher, date_yyyymmdd: str) -> dict[str, Any]:
-    """Orchestrate ETF daily flows, CSI300 heavyweight moves & institutional quarterly holdings."""
-    cache_path = fetcher._day_cache_dir(date_yyyymmdd) / "big_money_radar.json"
+    """Orchestrate ETF daily flows, CSI300 heavyweight moves, institutional holdings & National Team radar."""
+    cache_path = fetcher._day_cache_dir(date_yyyymmdd) / "big_money_radar_v2.json"
     cached = fetcher._read_json_cache(cache_path)
-    if cached is not None and isinstance(cached, dict) and cached.get("enabled"):
+    if cached is not None and isinstance(cached, dict) and cached.get("enabled") and (cached.get("national_team") or {}).get("enabled"):
         return cached
 
     etf_flows = _fetch_etf_daily_flows(date_yyyymmdd)
     heavyweights = _fetch_heavyweight_moves(fetcher, date_yyyymmdd)
     inst_holdings = _fetch_institutional_holdings(fetcher, date_yyyymmdd)
+    national_team = _fetch_national_team_radar(fetcher, date_yyyymmdd, etf_flows, heavyweights)
 
     payload = {
-        "enabled": bool(etf_flows.get("enabled") or heavyweights.get("enabled") or inst_holdings.get("enabled")),
+        "enabled": bool(
+            etf_flows.get("enabled")
+            or heavyweights.get("enabled")
+            or inst_holdings.get("enabled")
+            or national_team.get("enabled")
+        ),
         "trade_date": f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}",
         "etf_flows": etf_flows,
         "heavyweights": heavyweights,
         "institutional_holdings": inst_holdings,
+        "national_team": national_team,
     }
     if payload["enabled"]:
         fetcher._write_json_cache(cache_path, payload)

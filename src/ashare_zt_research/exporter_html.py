@@ -669,6 +669,49 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="theme-grid" id="policyFundingGrid"></div>
     </div>
 
+    <div class="panel" id="nationalTeamPanel">
+      <div class="panel-title">🏛️ 国家队专项监测（中央汇金/国新扫货宽基ETF与银行大权重 · 社保/养老金/国家大基金/国资险资）<small id="nationalTeamMeta">日频追踪中央汇金/国新宽基ETF护盘与国有大行/险资/中字头权重阵地，季报追踪五大国家队阵营官方重仓与新进增仓</small></div>
+
+      <div class="grid-2" style="margin-bottom:16px;" id="ntGuardGrid"></div>
+
+      <div style="padding-top:14px;border-top:1px solid var(--border);" id="ntCampsSection">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="font-size:13.5px;font-weight:700;">🧭 国家队五大阵营官方持仓与新进增仓追踪（汇金证金国新 / 国家大基金 / 社保 / 养老金 / 国资险资与鸿鹄基金）</div>
+          <div id="ntCampsDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
+        </div>
+        <div id="ntCampTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
+        <div id="ntCampDesc" style="font-size:12px;color:var(--text-muted);margin-bottom:8px;"></div>
+        <div class="filter-bar" style="margin-bottom:8px;">
+          <input type="text" id="ntCampSearch" placeholder="搜索股票代码 / 名称 / 所属板块 / 国家队主体或组合名..." />
+          <select id="ntCampActFilter">
+            <option value="">全部变动动作</option>
+            <option value="add">仅看新进 / 增仓</option>
+            <option value="new">仅看新进建仓</option>
+            <option value="cut">仅看减仓</option>
+          </select>
+          <span id="ntCampCount" style="color:var(--text-muted);font-size:12px;"></span>
+        </div>
+        <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
+          <table style="font-size:12px;">
+            <thead>
+              <tr>
+                <th class="center">#</th>
+                <th>股票 / 代码</th>
+                <th>所属板块 / 概念</th>
+                <th>国家队主体 / 组合</th>
+                <th class="num">持仓市值</th>
+                <th class="num">占流通比</th>
+                <th class="center">变动动作</th>
+                <th class="num">持股变动</th>
+                <th class="center">报告期日期</th>
+              </tr>
+            </thead>
+            <tbody id="ntCampTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <div class="panel" id="bigMoneyRadarPanel">
       <div class="panel-title">🏦 大资金持仓 · 基金/ETF 调仓 · 沪深300权重股变动监测 <small id="bigMoneyMeta">追踪沪市 ETF 每日净申赎、沪深300核心权重股异动与公募/社保/险资/QFII最新重仓调仓（全部标注精确日期与所属板块）</small></div>
 
@@ -1623,6 +1666,167 @@ renderPolicyTable();
 
 // Render Big-Money Holdings, ETF Daily Rebalancing & CSI300 Heavyweights inside Policy Radar
 let activeInstGroupKey = "public_fund";
+let activeNtCampKey = "huijin_guoxin";
+
+function renderNationalTeamRadar() {
+  const panel = document.getElementById("nationalTeamPanel");
+  const nt = (REPORT_DATA.big_money_radar || {}).national_team || {};
+  if (!panel) return;
+  if (!nt.enabled) {
+    panel.classList.add("hidden");
+    return;
+  }
+
+  // 1. Top 2-col daily guard cards: Huijin/Guoxin broad ETF sweep + Bank/Insurer/SOE weight guard
+  const eg = nt.broad_etf_guard || {};
+  const wg = nt.weight_guard || {};
+  const fmtFlow = (v) => `${v >= 0 ? '+' : ''}${Number(v || 0).toFixed(2)}亿`;
+  const etfSigCls = eg.signal_level === "strong" ? "pill-up" : (eg.signal_level === "positive" ? "pill-blue" : (eg.signal_level === "warn" ? "pill-amber" : "pill-gray"));
+  const wSigCls = wg.signal_level === "strong" ? "pill-up" : (wg.signal_level === "positive" ? "pill-blue" : "pill-gray");
+
+  const etfSummaryPills = (eg.broad_summary || []).slice(0, 5).map(b =>
+    `<span class="pill ${b.net_inflow_yi >= 0 ? 'pill-up' : 'pill-gray'}" style="font-size:10.5px;">${esc(b.category)} ${fmtFlow(b.net_inflow_yi)}</span>`
+  ).join("");
+  const etfRowsHtml = (eg.core_inflows || []).map(x => `
+    <tr style="cursor:default;">
+      <td>
+        <div style="font-weight:700;">${esc(x.name)}</div>
+        <div style="font-size:10.5px;color:var(--text-muted);">${esc(x.code)} · ${esc(x.category)}</div>
+      </td>
+      <td class="num ${x.pct_chg >= 0 ? 'c-up' : 'c-down'}">${fmtPct(x.pct_chg)}</td>
+      <td class="num c-up" style="font-weight:700;">${fmtFlow(x.net_inflow_yi)}</td>
+      <td class="num" style="font-size:11px;color:var(--text-muted);">${x.share_chg_yi >= 0 ? '+' : ''}${Number(x.share_chg_yi || 0).toFixed(2)}亿份</td>
+    </tr>
+  `).join("") || `<tr><td colspan="4" class="center" style="color:var(--text-muted);">当日宽基/央企ETF无显著净申购</td></tr>`;
+
+  const guardCardsHtml = (wg.items || []).map(x => {
+    const grpCls = x.group === "国有大行" ? "pill-blue" : (x.group.includes("险资") ? "pill-purple" : "pill-gray");
+    const sigShort = x.signal_tag.includes("护盘") ? "🛡️护盘" : (x.signal_tag.includes("托底") ? "📈托底" : (x.signal_tag.includes("承压") ? "📉承压" : ""));
+    return renderStockItem({
+      name: x.name,
+      badgesHtml: `<span class="pill ${grpCls}" style="font-size:10px;padding:1px 5px;">${esc(x.group)}</span>${sigShort ? `<span class="pill ${x.pct_chg >= 0 ? 'pill-up' : 'pill-amber'}" style="font-size:10px;padding:1px 5px;">${sigShort}</span>` : ''}`,
+      metricHtml: `<span class="${x.pct_chg >= 0 ? 'c-up' : 'c-down'}">${fmtPct(x.pct_chg)}</span>`,
+      sectorHtml: "",
+      subText: `主力${fmtYuan(x.main_net_amount)} · 5日${fmtYuan(x.main_net_5d)}`,
+      isStatic: true,
+    });
+  }).join("");
+
+  const guardGrid = document.getElementById("ntGuardGrid");
+  if (guardGrid) {
+    guardGrid.innerHTML = `
+      <div class="theme-card">
+        <div class="theme-head">
+          <div class="theme-name">🛡️ 中央汇金 / 国新 · 宽基与央企ETF扫货监测</div>
+          <span class="pill ${etfSigCls}">${esc(eg.signal_label || '宽基申赎监测')}</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+          <span class="pill pill-blue" style="font-size:11px;">📅 ${esc(eg.prev_date || '')} → ${esc(eg.trade_date || nt.trade_date)}</span>
+          <span class="pill ${eg.broad_net_yi >= 0 ? 'pill-up' : 'pill-amber'}" style="font-size:11px;">宽基ETF合计 ${fmtFlow(eg.broad_net_yi)}</span>
+          ${etfSummaryPills}
+        </div>
+        <div class="table-wrap">
+          <table style="font-size:11.5px;">
+            <thead><tr><th>核心宽基 / 央企ETF</th><th class="num">涨跌</th><th class="num">净申购</th><th class="num">份额变动</th></tr></thead>
+            <tbody>${etfRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+      <div class="theme-card">
+        <div class="theme-head">
+          <div class="theme-name">🏦 国有六大行 / 国资险资 / 中字头 · 大权重护盘阵地</div>
+          <span class="pill ${wSigCls}">${esc(wg.signal_label || '权重阵地监测')}</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+          <span class="pill pill-blue" style="font-size:11px;">📅 ${esc(wg.trade_date || nt.trade_date)}</span>
+          <span class="pill ${wg.avg_pct >= 0 ? 'pill-up' : 'pill-gray'}" style="font-size:11px;">14权重涨${wg.up_count||0}/${wg.total_count||14} · 均涨${fmtPct(wg.avg_pct||0)}</span>
+          <span class="pill ${wg.bank_avg_pct >= 0 ? 'pill-up' : 'pill-gray'}" style="font-size:11px;">六大行均涨${fmtPct(wg.bank_avg_pct||0)} · 主力${fmtFlow(wg.bank_main_yi||0)}</span>
+          <span class="pill ${wg.main_net_yi >= 0 ? 'pill-up' : 'pill-amber'}" style="font-size:11px;">全组主力${fmtFlow(wg.main_net_yi||0)}</span>
+        </div>
+        <div class="stock-list" style="max-height:310px;overflow-y:auto;">${guardCardsHtml}</div>
+      </div>
+    `;
+  }
+
+  // 2. Five National Team Camps quarterly official holdings
+  const camps = nt.camps || [];
+  const campsSec = document.getElementById("ntCampsSection");
+  if (camps.length) {
+    const dtBadge = document.getElementById("ntCampsDateBadge");
+    if (dtBadge) dtBadge.innerHTML = `<span class="pill pill-purple">📅 官方季报前十大流通股东：${esc(nt.report_date)}</span>`;
+    activeNtCampKey = camps[0].key;
+    const tabWrap = document.getElementById("ntCampTabs");
+    const renderNtTabs = () => {
+      tabWrap.innerHTML = camps.map(c => `
+        <button type="button" class="pill ${c.key === activeNtCampKey ? 'pill-blue' : 'pill-gray'}" style="cursor:pointer;border:none;padding:5px 10px;font-size:12px;${c.key === activeNtCampKey ? 'background:var(--blue);color:#fff;' : ''}" data-ckey="${esc(c.key)}">
+          ${esc(c.label)} (${c.total_count}只 · 新/增${c.add_count})
+        </button>
+      `).join("");
+      tabWrap.querySelectorAll("button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeNtCampKey = btn.dataset.ckey;
+          renderNtTabs();
+          renderNationalTeamCampTable();
+        });
+      });
+    };
+    renderNtTabs();
+    renderNationalTeamCampTable();
+  } else if (campsSec) {
+    campsSec.classList.add("hidden");
+  }
+}
+
+function renderNationalTeamCampTable() {
+  const nt = (REPORT_DATA.big_money_radar || {}).national_team || {};
+  const camps = nt.camps || [];
+  const camp = camps.find(c => c.key === activeNtCampKey) || camps[0];
+  if (!camp) return;
+  const descEl = document.getElementById("ntCampDesc");
+  if (descEl) descEl.textContent = camp.desc || "";
+  const q = ((document.getElementById("ntCampSearch") || {}).value || "").trim().toLowerCase();
+  const af = (document.getElementById("ntCampActFilter") || {}).value || "";
+  const rows = (camp.items || []).filter(x => {
+    if (af === "add" && !["新进", "增仓"].includes(x.change_action)) return false;
+    if (af === "new" && x.change_action !== "新进") return false;
+    if (af === "cut" && x.change_action !== "减仓") return false;
+    if (q) {
+      const hay = [x.code, x.name, x.industry, ...(x.concepts || []), x.holders_text, x.change_action].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const cntEl = document.getElementById("ntCampCount");
+  if (cntEl) cntEl.textContent = `显示 ${rows.length} / ${(camp.items || []).length} 只（${camp.label}）`;
+  const tbody = document.getElementById("ntCampTbody");
+  if (!tbody) return;
+  tbody.innerHTML = rows.map((x, idx) => {
+    const cPills = (x.concepts || []).slice(0, 2).map(c =>
+      `<span class="pill pill-blue" style="font-size:10px;padding:1px 4px;margin:1px 2px 0 0;">${esc(c)}</span>`
+    ).join("");
+    const actCls = x.change_action === "新进" ? "pill-up" : (x.change_action === "增仓" ? "pill-blue" : (x.change_action === "减仓" ? "pill-amber" : "pill-gray"));
+    const deltaStr = x.change_action === "新进"
+      ? `<span class="c-up" style="font-weight:700;">新进建仓</span>`
+      : (x.delta_shares_wan ? `<span class="${x.delta_shares_wan >= 0 ? 'c-up' : 'c-down'}" style="font-weight:600;">${x.delta_shares_wan >= 0 ? '+' : ''}${Number(x.delta_shares_wan).toFixed(1)}万股</span>` : `<span style="color:var(--text-muted);">持股不变</span>`);
+    return `<tr style="cursor:default;">
+      <td class="center">${idx + 1}</td>
+      <td><strong>${esc(x.name)}</strong> <span style="color:var(--text-muted);font-size:11px;">${esc(x.code)}</span></td>
+      <td><div style="font-weight:600;">${esc(x.industry || '—')}</div><div>${cPills}</div></td>
+      <td style="font-size:11.5px;max-width:240px;">${esc(x.holders_text || '—')}</td>
+      <td class="num" style="font-weight:700;">${Number(x.hold_value_yi || 0).toFixed(2)}亿</td>
+      <td class="num">${Number(x.free_ratio_pct || 0).toFixed(2)}%</td>
+      <td class="center"><span class="pill ${actCls}">${esc(x.change_action)}</span></td>
+      <td class="num">${deltaStr}</td>
+      <td class="center" style="font-size:11px;color:var(--text-muted);white-space:nowrap;">📅 ${esc(x.report_date)}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="9" class="center" style="color:var(--text-muted);">当前筛选下无匹配记录</td></tr>`;
+}
+
+["ntCampSearch", "ntCampActFilter"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) { el.addEventListener("input", renderNationalTeamCampTable); el.addEventListener("change", renderNationalTeamCampTable); }
+});
+renderNationalTeamRadar();
 
 function renderBigMoneyRadar() {
   const panel = document.getElementById("bigMoneyRadarPanel");
