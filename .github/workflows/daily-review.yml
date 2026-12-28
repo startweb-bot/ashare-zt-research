@@ -2,11 +2,16 @@ name: Daily A-Share ZT & LHB Research
 
 on:
   schedule:
-    # 北京时间 周一至周五 18:17（UTC 10:17，避开整点队列拥堵，等待龙虎榜出齐）
+    # 针对 GitHub Actions 免费队列存在 5~7 小时 cron 延迟的提前补偿班次（无延迟时因尚未收盘/幂等跳过仅耗时 ~15s）
+    # UTC 04:17（若延迟 ~6h → 北京时间 ~18:17 准点出报）
+    - cron: "17 4 * * 1-5"
+    # UTC 06:03（若延迟 ~6h → 北京时间 ~20:03 Double Check 补跑）
+    - cron: "3 6 * * 1-5"
+    # 正常无延迟时的准点班次：北京时间 周一至周五 18:17（UTC 10:17）
     - cron: "17 10 * * 1-5"
-    # 北京时间 周一至周五 20:03（UTC 12:03，晚间 20:00 Double Check：未出报告则自动补跑，已出则 5 秒跳过）
+    # 正常无延迟时的 20:00 Double Check：北京时间 周一至周五 20:03（UTC 12:03）
     - cron: "3 12 * * 1-5"
-    # 北京时间 周二至周六 08:23（UTC 00:23，次日早间幂等兜底）
+    # 次日早间幂等兜底：北京时间 周二至周六 08:23（UTC 00:23）
     - cron: "23 0 * * 2-6"
   workflow_dispatch:
     inputs:
@@ -63,7 +68,7 @@ jobs:
           DINGTALK_WEBHOOK: ${{ secrets.DINGTALK_WEBHOOK }}
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            uv run zt-research --today-only --skip-if-exists --site-dir site --workers 3 --refresh
+            uv run zt-research --today-only --skip-if-exists --require-lhb-today --site-dir site --workers 3 --refresh
           elif [ -n "${{ inputs.date }}" ]; then
             uv run zt-research --date "${{ inputs.date }}" --site-dir site --workers 3 --refresh
           else

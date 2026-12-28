@@ -44,6 +44,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="若 --site-dir 的 manifest.json 中该交易日已存在且龙虎榜数据完整，则跳过本次重复运行并返回 0",
     )
     parser.add_argument(
+        "--require-lhb-today",
+        action="store_true",
+        help="定时任务保护：若目标为当日且北京时间早于 18:00 且龙虎榜尚未出齐(<10只)，安全跳过等待下一班次",
+    )
+    parser.add_argument(
         "--out-dir",
         type=Path,
         default=Path("reports"),
@@ -256,6 +261,14 @@ def main(argv: list[str] | None = None) -> int:
     seal_events_raw = fetch_seal_order_events(fetcher, date_yyyymmdd)
 
     lhb_unique = lhb_df["代码"].nunique() if (lhb_df is not None and not lhb_df.empty) else 0
+    if args.require_lhb_today and not args.no_lhb:
+        now = now_cst()
+        if date_dash == now.strftime("%Y-%m-%d") and now.hour < 18 and lhb_unique < 10:
+            print(
+                f"[skip] {date_dash} 龙虎榜尚未出齐（当前仅 {lhb_unique} 只，北京时间 {now.strftime('%H:%M')}），"
+                "已安全跳过，等待晚间班次生成完整报告。"
+            )
+            return 0
     print(
         f"    已获取基础股池：涨停 {len(zt_df)} 只｜炸板 {len(zb_df)} 只｜跌停 {len(dt_df)} 只｜"
         f"昨日涨停 {len(prev_zt_df)} 只｜龙虎榜 {lhb_unique} 只"
