@@ -1129,9 +1129,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <!-- TAB 1.4: Weak-Sector Counter-Trend Resisters ('该弱不弱即为强') -->
   <section id="tab-counter-tab" class="hidden">
     <div class="panel">
-      <div class="panel-title">🛡️ 弱势板块「该弱不弱即为强」逆势抗跌雷达 <small id="ctMeta">当所属行业板块整体大跌走弱时，筛选逆势拉升突围、稳步收红或横盘拒绝跟跌且有资金承接的强势标的</small></div>
-      <div id="ctWeakSectorStrip" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;"></div>
-      <div class="theme-grid" id="ctSummaryGrid"></div>
+      <div class="panel-title">🛡️ 弱势板块「该弱不弱即为强」逆势抗跌雷达（覆盖弱势行业 + 细分行业 + 回调热门概念赛道）<small id="ctMeta">当所属行业或热门概念赛道整体走弱回调时，筛选逆势拉升突围、稳步收红或横盘拒绝杀跌且有资金承接的强势活口</small></div>
+      <div id="ctWeakSectorStrip" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+      <div id="ctCardSortBar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+        <span style="font-size:11.5px;color:var(--text-muted);font-weight:600;">↕️ 卡片内排序：</span>
+        <button type="button" class="mkt-idx-btn active" data-ct-csort="resilience_score" style="padding:3px 9px;font-size:11.5px;">默认(强势分↓)</button>
+        <button type="button" class="mkt-idx-btn" data-ct-csort="excess_desc" style="padding:3px 9px;font-size:11.5px;">🚀 超额涨幅↓</button>
+        <button type="button" class="mkt-idx-btn" data-ct-csort="pct_desc" style="padding:3px 9px;font-size:11.5px;">📈 个股涨幅↓</button>
+        <button type="button" class="mkt-idx-btn" data-ct-csort="pct_asc" style="padding:3px 9px;font-size:11.5px;">📉 涨幅低位↑</button>
+        <button type="button" class="mkt-idx-btn" data-ct-csort="main_net_desc" style="padding:3px 9px;font-size:11.5px;">💰 主力净入↓</button>
+      </div>
+      <div class="theme-grid grid-3-cards" id="ctSummaryGrid"></div>
     </div>
     <div class="panel">
       <div class="panel-title">弱势板块逆势走强 / 横盘抗跌精选明细 <small>已剔除 ST 及日成交不足 5000 万标的；支持一键过滤沪深主板与主力净流入托盘票</small></div>
@@ -4526,6 +4534,9 @@ function renderHuataiTab() {
 renderHuataiTab();
 
 // Render Weak-Sector Counter-Trend Resisters ('该弱不弱即为强') Tab
+let ctActiveWeakSector = "";
+let ctCardSortMode = "resilience_score";
+
 function ctTierPill(tier) {
   if (tier === "逆势大涨·领涨突围") return `<span class="pill pill-up">🔥逆势大涨</span>`;
   if (tier === "逆势收红·抗跌走稳") return `<span class="pill pill-blue">💪逆势收红</span>`;
@@ -4533,57 +4544,127 @@ function ctTierPill(tier) {
   return `<span class="pill pill-gray">${esc(tier)}</span>`;
 }
 
+function matchCtWeakSector(x, secName) {
+  if (!secName) return true;
+  if (x.weak_sector === secName) return true;
+  return Array.isArray(x.all_weak_sectors) && x.all_weak_sectors.includes(secName);
+}
+
+function selectCtWeakSector(secName, scrollTable = false) {
+  ctActiveWeakSector = secName || "";
+  const sel = document.getElementById("ctSectorFilter");
+  if (sel) sel.value = ctActiveWeakSector;
+  renderCounterTrendSummary();
+  renderCounterTrendTable();
+  if (scrollTable) {
+    const tbody = document.getElementById("ctTbody");
+    if (tbody) tbody.closest(".panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function filterCtTableByTier(tier) {
+  const tSel = document.getElementById("ctTierFilter");
+  if (tSel) tSel.value = tier || "";
+  renderCounterTrendTable();
+  const tbody = document.getElementById("ctTbody");
+  if (tbody) tbody.closest(".panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+(function bindCtCardSortBar() {
+  const bar = document.getElementById("ctCardSortBar");
+  if (!bar) return;
+  bar.querySelectorAll("[data-ct-csort]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      ctCardSortMode = btn.dataset.ctCsort || "resilience_score";
+      bar.querySelectorAll("[data-ct-csort]").forEach(b => b.classList.toggle("active", b === btn));
+      renderCounterTrendSummary();
+    });
+  });
+})();
+
+function sortCtCardItems(arr) {
+  const copy = [...arr];
+  copy.sort((a, b) => {
+    const bcDiff = (a.is_bluechip ? 1 : 0) - (b.is_bluechip ? 1 : 0);
+    if (bcDiff !== 0) return bcDiff;
+    if (ctCardSortMode === "excess_desc") return (Number(b.excess_pct || 0) - Number(a.excess_pct || 0)) || (Number(b.resilience_score || 0) - Number(a.resilience_score || 0));
+    if (ctCardSortMode === "pct_desc") return (Number(b.pct_chg || 0) - Number(a.pct_chg || 0)) || (Number(b.excess_pct || 0) - Number(a.excess_pct || 0));
+    if (ctCardSortMode === "pct_asc") return (Number(a.pct_chg || 0) - Number(b.pct_chg || 0)) || (Number(b.resilience_score || 0) - Number(a.resilience_score || 0));
+    if (ctCardSortMode === "main_net_desc") return (Number(b.main_net_amount || 0) - Number(a.main_net_amount || 0)) || (Number(b.resilience_score || 0) - Number(a.resilience_score || 0));
+    return (Number(b.resilience_score || 0) - Number(a.resilience_score || 0)) || (Number(b.excess_pct || 0) - Number(a.excess_pct || 0));
+  });
+  return copy;
+}
+
 function renderCounterTrendSummary() {
   const ct = REPORT_DATA.counter_trend_resisters || {};
   const rawList = ct.items || [];
-  const list = rawList.filter(x => matchGlobalStock(x.code, x.name));
+  const list = rawList.filter(x => matchGlobalStock(x.code, x.name) && matchCtWeakSector(x, ctActiveWeakSector));
   const metaEl = document.getElementById("ctMeta");
   const stripEl = document.getElementById("ctWeakSectorStrip");
   const grid = document.getElementById("ctSummaryGrid");
   if (!grid) return;
 
   if (!ct.enabled || !rawList.length) {
-    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12.5px;color:var(--text-muted);">${ct.skipped_historical ? '弱势板块实时扫描仅适用于最新收盘交易日，历史回补自动跳过。' : '当日无显著下跌行业板块或暂无满足流动性条件的逆势抗跌标的。'}</div></div>`;
+    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12.5px;color:var(--text-muted);">${ct.skipped_historical ? '弱势板块实时扫描仅适用于最新收盘交易日，历史回补自动跳过。' : '当日无显著下跌行业/概念板块或暂无满足流动性条件的逆势抗跌标的。'}</div></div>`;
     return;
   }
-  if (GLOBAL_Q.active && !list.length) {
+  if (GLOBAL_Q.active && !rawList.filter(x => matchGlobalStock(x.code, x.name)).length) {
     grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12.5px;color:var(--text-muted);">当前检索股票不在今日弱势板块逆势抗跌池中。</div></div>`;
     return;
   }
 
-  const tc = ct.tier_counts || {};
+  const wsList = ct.weak_sectors || [];
+  const indCnt = wsList.filter(w => w.kind !== "概念题材").length;
+  const conCnt = wsList.filter(w => w.kind === "概念题材").length;
   if (metaEl) {
-    metaEl.textContent = `当日弱势下跌板块 ${ct.weak_sector_count || 0} 个（精选展示 ${list.length} 只抗跌标的，其中主力逆势净流入托盘 ${ct.main_inflow_count || 0} 只）`;
+    metaEl.textContent = `全市场共监测弱势下跌板块 ${ct.weak_sector_count || wsList.length} 个（重点覆盖 ${wsList.length} 个：行业/细分 ${indCnt} 个 + 热门概念赛道 ${conCnt} 个）｜ 精选展示 ${rawList.length} 只抗跌活口（主力逆势净流入托盘 ${ct.main_inflow_count || 0} 只）`;
   }
 
   if (stripEl) {
-    const pills = (ct.weak_sectors || []).map(ws =>
-      `<button type="button" class="mkt-idx-btn" style="color:var(--down);border-color:rgba(22,163,74,0.35);" onclick="document.getElementById('ctSectorFilter').value='${esc(ws.name)}';renderCounterTrendTable();" title="点击仅看「${esc(ws.name)}」板块内的抗跌股">${esc(ws.name)} <strong>${fmtPct(ws.pct_chg)}</strong> (${ws.resister_count}只)</button>`
-    ).join("");
-    stripEl.innerHTML = `<span style="font-size:11.5px;color:var(--text-muted);align-self:center;font-weight:600;">当日弱势板块（点击筛选）：</span>${pills}<button type="button" class="mkt-idx-btn" onclick="document.getElementById('ctSectorFilter').value='';renderCounterTrendTable();">重置全部</button>`;
+    const allBtn = `<button type="button" class="mkt-idx-btn ${!ctActiveWeakSector ? 'active' : ''}" onclick="selectCtWeakSector('')">全部弱势板块 (${rawList.length}只)</button>`;
+    const pills = wsList.map(ws => {
+      const isAct = ctActiveWeakSector === ws.name;
+      const kTag = ws.kind === "概念题材" ? "题材·" : (ws.kind === "细分行业" ? "细分·" : "");
+      const sty = isAct
+        ? ""
+        : "color:var(--down);border-color:rgba(22,163,74,0.35);";
+      return `<button type="button" class="mkt-idx-btn ${isAct ? 'active' : ''}" style="${sty}" onclick="selectCtWeakSector('${esc(ws.name)}')" title="点击同时联动筛选上方三张卡片与下方明细表，仅看「${esc(ws.name)}」内的逆势抗跌股"><span style="opacity:0.75;font-size:10.5px;">${esc(kTag)}</span>${esc(ws.name)} <strong>${fmtPct(ws.pct_chg)}</strong> (${ws.resister_count}只)</button>`;
+    }).join("");
+    stripEl.innerHTML = `<span style="font-size:11.5px;color:var(--text-muted);align-self:center;font-weight:600;">📉 当日弱势板块/概念（共${wsList.length}个，点击联动筛选卡片+表格）：</span>${allBtn}${pills}`;
   }
 
   const groups = [
-    ["逆势大涨·领涨突围", "所属板块下跌，但个股逆势大涨 ≥+3% 且跑赢板块 ≥+5%（弱市突围真龙）"],
-    ["逆势收红·抗跌走稳", "所属板块下跌，个股稳步逆势收红 +0.3%~+3%（筹码强承接）"],
-    ["横盘抗跌·拒绝杀跌", "所属板块大跌 ≤-1.6%，但个股保持不变/微震 (-0.8%~+0.3%) 拒绝跟跌（该弱不弱）"],
+    ["逆势大涨·领涨突围", "所属行业或概念赛道下跌，但个股逆势大涨 ≥+3.2% 且显著跑赢板块（弱市突围真龙）"],
+    ["逆势收红·抗跌走稳", "所属行业或概念赛道走弱，个股稳步逆势收红且强于板块 ≥+1.3%（分歧活口强承接）"],
+    ["横盘抗跌·拒绝杀跌", "所属板块明显回调，但个股横盘微震拒绝跟跌且成交活跃（该弱不弱蓄势池）"],
   ];
-  grid.innerHTML = groups.map(([tier, desc]) => {
-    const items = list.filter(x => x.tier === tier);
+  const tc = ct.tier_counts || {};
+  grid.innerHTML = groups.map(([tier, desc], idx) => {
+    const items = sortCtCardItems(list.filter(x => x.tier === tier));
     if (GLOBAL_Q.active && !items.length) return "";
-    const totalCnt = GLOBAL_Q.active ? items.length : (tc[tier] !== undefined ? tc[tier] : items.length);
-    const showList = GLOBAL_Q.active ? items : items.slice(0, 8);
-    const cards = showList.map(x => {
+    const totalCnt = (GLOBAL_Q.active || ctActiveWeakSector) ? items.length : Math.max(items.length, tc[tier] !== undefined ? tc[tier] : items.length);
+    const countTxt = items.length < totalCnt ? `精选 ${items.length} 只（全池 ${totalCnt}）` : `共 ${items.length} 只`;
+    const listId = `ctCardList_${idx}`;
+    const expandBtn = items.length > 12
+      ? `<button type="button" class="card-action-btn" onclick="toggleMaCardExpand('${listId}', this)">展开全部 ${items.length} 只</button>`
+      : "";
+    const filterBtn = items.length > 0
+      ? `<button type="button" class="card-action-btn" onclick="filterCtTableByTier('${esc(tier)}')">下表筛选</button>`
+      : "";
+    const cards = items.map(x => {
       const clickAttr = `onclick="openLhbOrStockModal('${esc(x.code)}')"`;
       const mnPill = x.flow_source === "sina" && x.main_net_amount >= 1e7
         ? `<span class="pill pill-up" style="font-size:10px;padding:1px 5px;">主力+${fmtYuan(x.main_net_amount)}</span>`
         : "";
-      const badges = `${boardPermMicroBadge(x.board_type)}${mnPill}${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 5px;">涨停</span>' : ''}${x.ma_align_stage ? '<span class="pill pill-purple" style="font-size:10px;padding:1px 5px;">' + esc(x.ma_align_stage.slice(0, 4)) + '</span>' : ''}`;
+      const badges = `${boardPermMicroBadge(x.board_type)}${mnPill}${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 5px;">涨停</span>' : ''}${x.ma_align_stage ? '<span class="pill pill-purple" style="font-size:10px;padding:1px 5px;">' + esc(x.ma_align_stage.slice(0, 4)) + '</span>' : ''}${zhangleMicroBadges(x)}`;
+      const extraWs = (x.all_weak_sectors || []).filter(w => w !== x.weak_sector).slice(0, 1);
+      const extraWsHtml = extraWs.length ? `<span class="si-sec-tag" style="color:var(--down);opacity:.82;">+${esc(extraWs[0])}</span>` : "";
       return renderStockItem({
         name: x.name,
         badgesHtml: badges,
         metricHtml: `<span class="${x.pct_chg >= 0 ? 'c-up' : 'c-down'}">${fmtPct(x.pct_chg)}</span>`,
-        sectorHtml: `<span class="si-sec-tag" style="color:var(--down);">${esc(x.weak_sector)} ${fmtPct(x.sector_pct_chg)}</span>${sectorMicroTag(x.industry !== x.weak_sector ? x.industry : '', (x.concepts || [])[0] || '')}`,
+        sectorHtml: `<span class="si-sec-tag" style="color:var(--down);">${esc(x.weak_sector)} ${fmtPct(x.sector_pct_chg)}</span>${extraWsHtml}${sectorMicroTag(x.industry !== x.weak_sector ? x.industry : '', (x.concepts || [])[0] || '')}`,
         subText: `超额+${Number(x.excess_pct).toFixed(1)}% · 额${fmtYuan(x.turnover_amount)}`,
         clickAttr,
         title: x.resilience_note || "",
@@ -4591,10 +4672,11 @@ function renderCounterTrendSummary() {
     }).join("");
     return `<div class="theme-card">
       <div class="theme-head">
-        <div class="theme-name">${ctTierPill(tier)} <span class="pill pill-gray">共 ${totalCnt} 只</span></div>
+        <div class="theme-name">${ctTierPill(tier)} <span class="pill pill-gray">${countTxt}</span></div>
+        <div style="display:flex;gap:5px;align-items:center;">${expandBtn}${filterBtn}</div>
       </div>
       <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
-      <div class="stock-list">${cards || '<span style="font-size:11.5px;color:var(--text-muted);">当日无符合标的</span>'}</div>
+      <div id="${listId}" class="stock-list${items.length > 12 ? ' scrollable' : ''}" style="${items.length > 12 ? 'max-height:540px;' : ''}">${cards || '<span style="font-size:11.5px;color:var(--text-muted);">当前筛选板块下无该分层标的</span>'}</div>
     </div>`;
   }).filter(Boolean).join("");
 }
@@ -4612,7 +4694,7 @@ function renderCounterTrendTable() {
   let rows = all.filter(x => {
     if (!matchGlobalStock(x.code, x.name)) return false;
     if (tf && x.tier !== tf) return false;
-    if (sf && x.weak_sector !== sf) return false;
+    if (sf && !matchCtWeakSector(x, sf)) return false;
     if (bf === "main_only" && x.board_type !== "主板") return false;
     if (bf === "no_20cm" && (x.board_type === "创业板" || x.board_type === "科创板")) return false;
     if (bf === "restricted_20cm" && x.board_type !== "创业板" && x.board_type !== "科创板") return false;
@@ -4644,7 +4726,7 @@ function renderCounterTrendTable() {
       <td class="center"><strong style="font-size:14.5px;" class="${x.resilience_score >= 70 ? 'c-up' : 'c-blue'}">${Number(x.resilience_score || 0).toFixed(0)}</strong></td>
       <td class="center">${ctTierPill(x.tier)}</td>
       <td class="center">
-        <div style="font-weight:700;">${esc(x.name)}${boardPermMicroBadge(x.board_type)}${x.is_zt_today ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}${x.ma_align_stage ? ' <span class="pill pill-purple" style="font-size:10px;padding:1px 4px;">' + esc(x.ma_align_stage.slice(0, 4)) + '</span>' : ''}${x.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}</div>
+        <div style="font-weight:700;">${esc(x.name)}${x.is_bluechip ? ' <span class="pill pill-gray" style="font-size:10px;padding:1px 4px;">蓝筹</span>' : ''}${boardPermMicroBadge(x.board_type)}${x.is_zt_today ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">涨停</span>' : ''}${x.ma_align_stage ? ' <span class="pill pill-purple" style="font-size:10px;padding:1px 4px;">' + esc(x.ma_align_stage.slice(0, 4)) + '</span>' : ''}${x.fuyao_hot_rank > 0 ? ' <span class="pill pill-up" style="font-size:10px;padding:1px 4px;">🔥热#' + x.fuyao_hot_rank + '</span>' : ''}${zhangleMicroBadges(x)}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(x.code)} · ${esc(x.board_type)}${(x.board_type === '创业板' || x.board_type === '科创板') ? '(需权限)' : ''}</div>
       </td>
       <td class="center">
@@ -4681,8 +4763,13 @@ if (ctSecSel) {
   ((REPORT_DATA.counter_trend_resisters || {}).weak_sectors || []).forEach(ws => {
     const opt = document.createElement("option");
     opt.value = ws.name;
-    opt.textContent = `${ws.name} (${ws.pct_chg.toFixed(2)}% · ${ws.resister_count}只)`;
+    const kLbl = ws.kind ? `[${ws.kind}] ` : "";
+    opt.textContent = `${kLbl}${ws.name} (${ws.pct_chg.toFixed(2)}% · ${ws.resister_count}只)`;
     ctSecSel.appendChild(opt);
+  });
+  ctSecSel.addEventListener("change", () => {
+    ctActiveWeakSector = ctSecSel.value || "";
+    renderCounterTrendSummary();
   });
 }
 ["ctSearch", "ctTierFilter", "ctSectorFilter", "ctBoardFilter", "ctFlowFilter", "ctSortSelect"].forEach(id => {

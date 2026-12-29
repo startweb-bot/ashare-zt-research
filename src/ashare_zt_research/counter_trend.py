@@ -14,8 +14,73 @@ from typing import TYPE_CHECKING, Any
 
 import requests
 
+from .big_money import _bulk_fetch_board_tags_em
+from .capital_inflow import is_bluechip_stock
+
 if TYPE_CHECKING:
     from .fetcher import AShareFetcher
+
+# Filter out non-thematic / market-mechanics Sina concept buckets so only real industry/theme tracks remain
+_NOISE_CONCEPT_NAMES: tuple[str, ...] = (
+    "昨日涨停",
+    "昨日连板",
+    "昨日触板",
+    "百元股",
+    "低价股",
+    "破净股",
+    "次新股",
+    "新股",
+    "ST板块",
+    "B股",
+    "AB股",
+    "AH股",
+    "HS300",
+    "沪深300",
+    "上证50",
+    "上证180",
+    "上证380",
+    "中证500",
+    "深证100",
+    "创业板50",
+    "央视50",
+    "融资融券",
+    "转融券",
+    "沪股通",
+    "深股通",
+    "QFII重仓",
+    "社保重仓",
+    "基金重仓",
+    "险资重仓",
+    "券商重仓",
+    "高送转",
+    "送转预期",
+    "股权转让",
+    "举牌",
+    "参股金融",
+    "参股券商",
+    "参股银行",
+    "参股保险",
+    "参股新三板",
+    "债转股",
+    "MSCI",
+    "富时罗素",
+    "标普道琼斯",
+)
+
+
+def _is_valid_a_share(code: str, name: str) -> bool:
+    c = str(code).zfill(6)
+    nm = str(name or "").strip().upper()
+    if not c or not nm:
+        return False
+    # Exclude B-shares (Shanghai 900xxx, Shenzhen 200xxx) and ST / delisting stocks
+    if c.startswith(("900", "200")):
+        return False
+    if any(bad in nm for bad in ("ST", "退", "Ｂ")):
+        return False
+    if nm.endswith("B") and not nm.endswith(("PCB", "FOB")):
+        return False
+    return True
 
 
 def _code_to_board(code: str) -> str:
@@ -104,7 +169,10 @@ def _score_resilience(item: dict[str, Any]) -> tuple[float, str]:
 
     # Build concise Chinese explanation
     sec_nm = item["weak_sector"]
-    parts = [f"{sec_nm}板块走弱({sec_pct:+.2f}%)"]
+    sec_kind = item.get("weak_sector_kind") or "板块"
+    other_ws = [w for w in (item.get("other_weak_sectors") or []) if w != sec_nm][:2]
+    also_txt = f"（同时抗跌{'/'.join(other_ws)}）" if other_ws else ""
+    parts = [f"{sec_nm}[{sec_kind}]走弱({sec_pct:+.2f}%){also_txt}"]
     if tier == "逆势大涨·领涨突围":
         parts.append(f"该股逆势大涨{pct:+.2f}%(跑赢板块+{excess:.2f}%)")
     elif tier == "逆势收红·抗跌走稳":
@@ -138,8 +206,8 @@ def fetch_counter_trend_resisters(
     fuyao_hot_map: dict[str, dict[str, Any]] | None = None,
     ths_industries: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Scan weak A-share industries and pick stocks exhibiting '该弱不弱即为强' strength."""
-    cache_path = fetcher._day_cache_dir(date_yyyymmdd) / "counter_trend.json"
+    """Scan weak A-share industries, sub-industries & hot theme concepts and pick '该弱不弱即为强' stocks."""
+    cache_path = fetcher._day_cache_dir(date_yyyymmdd) / "counter_trend_v2.json"
     cached = fetcher._read_json_cache(cache_path)
     if cached is not None and isinstance(cached, dict) and cached.get("enabled"):
         return cached
@@ -178,54 +246,86 @@ def fetch_counter_trend_resisters(
         }
     )
 
-    # Step 1: Fetch all 48 real Sina A-share industries
+    # Step 1: Fetch all 3 Sina sector dimensions:
+    #   (a) 48 A-share industries (newSinaHy.php)
+    #   (b) 84 CSRC sub-industries (newFLJK.php?param=industry)
+    #   (c) 172 active theme/concept boards (newFLJK.php?param=class)
     all_sectors: list[dict[str, Any]] = []
-    try:
-        r = sess.get("http://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php", timeout=10)
-        r.raise_for_status()
-        m = re.search(r"=\s*(\{.*\})", r.text, re.S)
-        if not m:
-            return empty
-        raw = json.loads(m.group(1))
-        for node, val in raw.items():
-            if node == "new_stock":  # exclude 新股/次新股 distortion bucket
+    seen_sec_names: set[str] = set()
+    board_sources = (
+        ("http://vip.stock.finance.sina.com.cn/q/view/newSinaHy.php", "行业", 6),
+        ("http://vip.stock.finance.sina.com.cn/q/view/newFLJK.php?param=industry", "细分行业", 6),
+        ("http://vip.stock.finance.sina.com.cn/q/view/newFLJK.php?param=class", "概念题材", 12),
+    )
+    for src_url, kind_lbl, min_cnt in board_sources:
+        try:
+            r = sess.get(src_url, timeout=10)
+            if r.status_code != 200:
                 continue
-            parts = str(val).split(",")
-            if len(parts) < 8:
+            r.encoding = "gbk"
+            m = re.search(r"=\s*(\{.*\})", r.text, re.S)
+            if not m:
                 continue
-            all_sectors.append(
-                {
-                    "node": node,
-                    "name": parts[1].strip(),
-                    "count": int(float(parts[2] or 0)),
-                    "pct_chg": round(float(parts[5] or 0.0), 2),
-                    "amount_yi": round(float(parts[7] or 0.0) / 1e8, 1),
-                    "leader": parts[12].strip() if len(parts) > 12 else "",
-                }
-            )
-    except Exception as exc:
-        print(f"[warn] 拉取新浪行业板块列表失败: {exc}")
+            raw = json.loads(m.group(1))
+            for node, val in raw.items():
+                if node == "new_stock":
+                    continue
+                parts = str(val).split(",")
+                if len(parts) < 8:
+                    continue
+                nm = parts[1].strip()
+                cnt = int(float(parts[2] or 0))
+                pct_s = round(float(parts[5] or 0.0), 2)
+                amt_yi = round(float(parts[7] or 0.0) / 1e8, 1)
+                if not nm or cnt < min_cnt or cnt > 450:
+                    continue
+                if kind_lbl == "概念题材" and any(bad in nm for bad in _NOISE_CONCEPT_NAMES):
+                    continue
+                # Deduplicate identical names across feeds
+                if nm in seen_sec_names:
+                    continue
+                seen_sec_names.add(nm)
+                all_sectors.append(
+                    {
+                        "node": node,
+                        "name": nm,
+                        "kind": kind_lbl,
+                        "count": cnt,
+                        "pct_chg": pct_s,
+                        "amount_yi": amt_yi,
+                        "leader": parts[12].strip() if len(parts) > 12 else "",
+                    }
+                )
+        except Exception as exc:
+            print(f"[warn] 拉取新浪{kind_lbl}板块列表失败: {exc}")
+
+    if not all_sectors:
         return empty
 
     all_sectors.sort(key=lambda x: x["pct_chg"])
-    weak_sectors = [s for s in all_sectors if s["pct_chg"] <= -1.0]
-    if len(weak_sectors) < 6:
-        # On strong bull days, still inspect the weakest underperforming/red-to-green sectors
-        weak_sectors = [s for s in all_sectors if s["pct_chg"] <= -0.3]
+    weak_sectors = [s for s in all_sectors if s["pct_chg"] <= -0.8]
+    if len(weak_sectors) < 18:
+        # On milder rotation / bull days, include sectors falling <= -0.30%
+        weak_sectors = [s for s in all_sectors if s["pct_chg"] <= -0.30]
+    if len(weak_sectors) < 10:
+        weak_sectors = [s for s in all_sectors if s["pct_chg"] < 0.0]
     if not weak_sectors:
         return empty
 
-    # Limit constituent scan to the 28 weakest sectors (covers the full weak market spectrum in ~1.5s)
-    scan_sectors = weak_sectors[:28]
+    # Ensure balanced coverage across both Industry/Sub-Industry boards AND Concept Theme boards (up to 38 weak boards)
+    ind_weak = [s for s in weak_sectors if s["kind"] in ("行业", "细分行业")][:20]
+    con_weak = [s for s in weak_sectors if s["kind"] == "概念题材"][:20]
+    merged_scan = sorted({s["node"]: s for s in (ind_weak + con_weak)}.values(), key=lambda x: x["pct_chg"])
+    scan_sectors = merged_scan[:38]
 
     def _fetch_sector_top(sec: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         try:
-            time.sleep(0.04)
+            time.sleep(0.03)
             r2 = sess.get(
                 "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData",
                 params={
                     "page": "1",
-                    "num": "30",
+                    "num": "40",
                     "sort": "changepercent",
                     "asc": "0",
                     "node": sec["node"],
@@ -239,15 +339,13 @@ def fetch_counter_trend_resisters(
             return sec, []
 
     raw_candidates: dict[str, dict[str, Any]] = {}
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         for sec, rows in pool.map(_fetch_sector_top, scan_sectors):
             sec_pct = sec["pct_chg"]
             for row in rows:
                 code = str(row.get("code") or "").zfill(6)
                 name = str(row.get("name") or "").strip()
-                if not code or not name:
-                    continue
-                if any(bad in name.upper() for bad in ("ST", "退")):
+                if not _is_valid_a_share(code, name):
                     continue
                 pct = round(_safe_float(row.get("changepercent")), 2)
                 close_p = round(_safe_float(row.get("trade")), 2)
@@ -266,27 +364,32 @@ def fetch_counter_trend_resisters(
 
                 excess = round(pct - sec_pct, 2)
                 tier = ""
-                if sec_pct <= -1.0 and pct >= 3.0 and excess >= 5.0:
+                if (sec_pct <= -0.8 and pct >= 3.0 and excess >= 4.2) or (sec_pct <= -0.25 and pct >= 3.2 and excess >= 3.8):
                     tier = "逆势大涨·领涨突围"
-                elif sec_pct <= -1.0 and 0.3 <= pct < 3.0 and excess >= 2.5:
+                elif (sec_pct <= -0.8 and 0.35 <= pct < 3.0 and excess >= 1.5) or (
+                    -0.8 < sec_pct <= -0.30 and 0.65 <= pct < 3.2 and excess >= 1.25
+                ):
                     tier = "逆势收红·抗跌走稳"
-                elif sec_pct <= -1.6 and -0.8 <= pct < 0.3 and excess >= 1.6:
+                elif (sec_pct <= -1.2 and -0.7 <= pct < 0.35 and excess >= 1.05) or (
+                    -1.2 < sec_pct <= -0.45 and -0.25 <= pct < 0.65 and excess >= 0.55 and amt >= 1.0e8
+                ):
                     tier = "横盘抗跌·拒绝杀跌"
-                elif sec_pct <= -0.3 and pct >= 3.0 and excess >= 4.0:
-                    tier = "逆势大涨·领涨突围"
 
                 if not tier:
                     continue
 
+                sec_tag_str = f"{sec['name']}({sec_pct:+.2f}%)"
                 prev = raw_candidates.get(code)
-                # If a stock appears in multiple weak buckets, keep the one with largest excess
-                if prev is None or excess > prev["excess_pct"]:
+                if prev is None:
                     raw_candidates[code] = {
                         "code": code,
                         "name": name,
                         "board_type": board,
                         "weak_sector": sec["name"],
+                        "weak_sector_kind": sec["kind"],
                         "sector_pct_chg": sec_pct,
+                        "other_weak_sectors": [],
+                        "all_weak_sectors": [sec["name"]],
                         "close_price": close_p,
                         "pct_chg": pct,
                         "excess_pct": excess,
@@ -296,11 +399,26 @@ def fetch_counter_trend_resisters(
                         "tier": tier,
                         "trade_date": date_dash,
                     }
+                else:
+                    if sec["name"] not in prev["all_weak_sectors"]:
+                        prev["all_weak_sectors"].append(sec["name"])
+                    # Prefer keeping the weakest sector (largest excess) as primary weak_sector
+                    if excess > prev["excess_pct"]:
+                        old_ws = prev["weak_sector"]
+                        if old_ws not in prev["other_weak_sectors"]:
+                            prev["other_weak_sectors"].append(old_ws)
+                        prev["weak_sector"] = sec["name"]
+                        prev["weak_sector_kind"] = sec["kind"]
+                        prev["sector_pct_chg"] = sec_pct
+                        prev["excess_pct"] = excess
+                        prev["tier"] = tier
+                    elif sec["name"] != prev["weak_sector"] and sec["name"] not in prev["other_weak_sectors"]:
+                        prev["other_weak_sectors"].append(sec_tag_str)
 
     if not raw_candidates:
         return empty
 
-    # Pre-rank per tier and keep top 110 candidates for F10 + Sina MoneyFlow enrichment
+    # Pre-rank per tier and keep up to 165 candidates for MoneyFlow + batch industry/concept enrichment
     by_tier: dict[str, list[dict[str, Any]]] = {
         "逆势大涨·领涨突围": [],
         "逆势收红·抗跌走稳": [],
@@ -311,27 +429,38 @@ def fetch_counter_trend_resisters(
 
     tier_counts = {k: len(v) for k, v in by_tier.items()}
     caps = {
-        "逆势大涨·领涨突围": 45,
-        "逆势收红·抗跌走稳": 35,
-        "横盘抗跌·拒绝杀跌": 30,
+        "逆势大涨·领涨突围": 65,
+        "逆势收红·抗跌走稳": 55,
+        "横盘抗跌·拒绝杀跌": 45,
     }
     selected: list[dict[str, Any]] = []
     for t_key, lim in caps.items():
+        # Per-sector diversity guard so a single large sector doesn't monopolize all slots
         grp = sorted(
             by_tier[t_key],
             key=lambda x: (-x["excess_pct"], -x["turnover_amount"]),
         )
-        selected.extend(grp[:lim])
+        sec_quota: dict[str, int] = {}
+        picked_t: list[dict[str, Any]] = []
+        overflow_t: list[dict[str, Any]] = []
+        for x in grp:
+            ws_nm = x["weak_sector"]
+            if sec_quota.get(ws_nm, 0) < 8:
+                sec_quota[ws_nm] = sec_quota.get(ws_nm, 0) + 1
+                picked_t.append(x)
+            else:
+                overflow_t.append(x)
+            if len(picked_t) >= lim:
+                break
+        if len(picked_t) < lim:
+            picked_t.extend(overflow_t[: lim - len(picked_t)])
+        selected.extend(picked_t)
 
     sel_codes = [x["code"] for x in selected]
-    # Concurrent enrichment: Sina MoneyFlow + F10 industry/concepts (disk-cached!)
+    # Fast enrichment: Sina MoneyFlow + bulk Eastmoney board tags
     flow_map = fetcher.fetch_batch_fund_flow(sel_codes, date_yyyymmdd)
-    c_map, _ = fetcher.fetch_batch_details(
-        [(c, 0.0) for c in sel_codes],
-        date_yyyymmdd,
-        fetch_intraday=False,
-        fetch_concepts=True,
-    )
+    c_map = _bulk_fetch_board_tags_em(sess, fetcher, sel_codes, date_yyyymmdd)
+    sess.close()
 
     zt_set = zt_code_set or set()
     ma_map = ma_align_map or {}
@@ -352,6 +481,7 @@ def fetch_counter_trend_resisters(
         it["industry"] = str(ci.get("industry") or it["weak_sector"]).strip()
         it["sub_industry"] = str(ci.get("sub_industry") or "").strip()
         it["concepts"] = [t for t in (ci.get("concepts") or []) if len(t) <= 12][:4]
+        it["is_bluechip"] = is_bluechip_stock(it["industry"], it["sub_industry"], it["circulating_mv"])
 
         it["is_zt_today"] = c in zt_set
         it["ma_align_stage"] = ma_map.get(c, "")
@@ -361,16 +491,25 @@ def fetch_counter_trend_resisters(
         it["resilience_score"] = sc
         it["resilience_note"] = note
 
-    # Final sort: highest resilience score within each tier / globally
-    selected.sort(key=lambda x: (-x["resilience_score"], -x["excess_pct"], -x["main_net_amount"]))
+    # Final sort: elastic stocks ahead of slow mega-cap bluechips, then highest resilience score
+    selected.sort(
+        key=lambda x: (
+            1 if x.get("is_bluechip") else 0,
+            -x["resilience_score"],
+            -x["excess_pct"],
+            -x["main_net_amount"],
+        )
+    )
 
-    # Keep summary of top 12 weakest sectors (with count of resisters found inside each)
+    # Count hits across all weak sectors each stock resisted so every active weak sector shows up in the top strip
     sec_hit_cnt: dict[str, int] = {}
     for it in selected:
-        sec_hit_cnt[it["weak_sector"]] = sec_hit_cnt.get(it["weak_sector"], 0) + 1
+        for ws_nm in (it.get("all_weak_sectors") or [it["weak_sector"]]):
+            sec_hit_cnt[ws_nm] = sec_hit_cnt.get(ws_nm, 0) + 1
     weak_summary = [
         {
             "name": s["name"],
+            "kind": s["kind"],
             "pct_chg": s["pct_chg"],
             "count": s["count"],
             "amount_yi": s["amount_yi"],
@@ -378,7 +517,7 @@ def fetch_counter_trend_resisters(
         }
         for s in scan_sectors
         if sec_hit_cnt.get(s["name"], 0) > 0
-    ][:14]
+    ][:28]
 
     payload = {
         "enabled": bool(selected),
