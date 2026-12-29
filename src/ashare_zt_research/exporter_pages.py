@@ -84,21 +84,37 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
   .pill-up { background: var(--up-soft); color: var(--up); }
   a.row-link { color: var(--blue); font-weight: 600; text-decoration: none; }
   a.row-link:hover { text-decoration: underline; }
+  .mob-history-cards { display: none; }
+  .mob-day-card {
+    display: block; text-decoration: none; color: inherit;
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px;
+    padding: 11px 12px; margin-bottom: 10px;
+  }
+  .mob-day-card:last-child { margin-bottom: 0; }
+  .mob-day-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .mob-day-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+  .mob-day-m { background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 5px 7px; }
+  .mob-day-m .l { font-size: 10.5px; color: var(--muted); }
+  .mob-day-m .v { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .mob-day-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11.5px; color: var(--muted); }
   .footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 24px; }
   @media (max-width: 640px) {
-    .wrap { padding: 12px 11px 40px; }
-    .hero { padding: 16px 15px; border-radius: 13px; margin-bottom: 14px; }
-    .hero h1 { font-size: 18.5px; }
-    .hero p { font-size: 12px; }
-    .latest-card, .ledger-card, .panel { padding: 13px 13px; border-radius: 12px; }
-    .btn-primary { width: 100%; text-align: center; padding: 9px 14px; }
-    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .kpi .v { font-size: 17px; }
-    th, td { padding: 8px 8px; font-size: 12px; }
-    table th:first-child, table td:first-child {
-      position: sticky; left: 0; background: var(--surface); box-shadow: 2px 0 5px rgba(15,23,42,.06);
-    }
-    table th:first-child { background: var(--surface-2); }
+    html, body { overflow-x: clip; }
+    .wrap { padding: 11px 10px 38px; }
+    .hero { padding: 15px 14px; border-radius: 13px; margin-bottom: 12px; }
+    .hero h1 { font-size: 18px; line-height: 1.3; }
+    .hero p { font-size: 11.5px; line-height: 1.45; }
+    .latest-card, .ledger-card, .panel { padding: 12px 12px; border-radius: 12px; margin-bottom: 13px; }
+    .latest-head { gap: 8px; }
+    .btn-primary { width: 100%; text-align: center; padding: 9px 14px; font-size: 13px; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    .kpis .kpi:last-child:nth-child(odd) { grid-column: span 2; }
+    .kpi { padding: 8px 10px; }
+    .kpi .l { font-size: 11px; }
+    .kpi .v { font-size: 16.5px; }
+    .pill { margin-bottom: 3px; font-size: 11px; }
+    .desktop-history-table { display: none; }
+    .mob-history-cards { display: block; }
   }
 </style>
 </head>
@@ -180,7 +196,7 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
 
   <div class="panel">
     <h2>历史复盘归档（共 {{ records | length }} 个交易日）</h2>
-    <div class="table-wrap">
+    <div class="table-wrap desktop-history-table">
       <table>
         <thead>
           <tr>
@@ -201,7 +217,7 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
         <tbody>
           {% for r in records %}
           <tr>
-            <td><strong>{{ r.trade_date }}</strong></td>
+            <td><a class="row-link" href="{{ r.report_href }}"><strong>{{ r.trade_date }}</strong></a></td>
             <td class="up"><strong>{{ r.zt_count }}</strong></td>
             <td>{{ r.zb_count }} / {{ r.seal_rate_pct }}%</td>
             <td class="down">{{ r.dt_count }}</td>
@@ -230,6 +246,35 @@ INDEX_TEMPLATE = r"""<!DOCTYPE html>
           {% endfor %}
         </tbody>
       </table>
+    </div>
+    <div class="mob-history-cards">
+      {% for r in records %}
+      <a class="mob-day-card" href="{{ r.report_href }}">
+        <div class="mob-day-head">
+          <strong style="font-size:15px;">📅 {{ r.trade_date }}</strong>
+          <span class="pill" style="margin:0;">打开报告 →</span>
+        </div>
+        <div class="mob-day-metrics">
+          <div class="mob-day-m"><div class="l">涨停 / 连板</div><div class="v up">{{ r.zt_count }}只 ({{ r.max_boards }}板)</div></div>
+          <div class="mob-day-m"><div class="l">封板率 / 跌停</div><div class="v amber">{{ r.seal_rate_pct }}% / {{ r.dt_count }}跌</div></div>
+          <div class="mob-day-m"><div class="l">昨涨停均涨</div><div class="v {{ 'up' if r.prev_zt_avg_pct >= 0 else 'down' }}">{{ "%+.2f"|format(r.prev_zt_avg_pct) }}%</div></div>
+          <div class="mob-day-m"><div class="l">涨停主力净流</div><div class="v up">{{ r.zt_main_net_str or '-' }}</div></div>
+          <div class="mob-day-m"><div class="l">龙虎榜(涨停)</div><div class="v blue">{{ r.lhb_count }} ({{ r.zt_on_lhb_count }})</div></div>
+          <div class="mob-day-m"><div class="l">两市成交</div><div class="v">{{ r.market_amount_str or '-' }}</div></div>
+        </div>
+        <div class="mob-day-tags">
+          {% for t in r.top_themes %}<span class="pill">{{ t }}</span>{% endfor %}
+          {% if r.top_omni_picks %}
+            {% for op in r.top_omni_picks[:2] %}<span class="pill pill-up">{{ op }}</span>{% endfor %}
+          {% elif r.top_potentials %}
+            {% for pt in r.top_potentials[:2] %}<span class="pill pill-up">{{ pt }}</span>{% endfor %}
+          {% endif %}
+          {% if r.omni_verify %}
+            <span class="pill {{ 'pill-up' if r.omni_verify.match_rate_pct >= 55 else '' }}">回验一致 {{ r.omni_verify.match_rate_pct }}% ({{ "%+.2f"|format(r.omni_verify.avg_close_pct) }}%)</span>
+          {% endif %}
+        </div>
+      </a>
+      {% endfor %}
     </div>
   </div>
 

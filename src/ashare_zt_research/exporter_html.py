@@ -57,6 +57,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
   }
   * { box-sizing: border-box; }
+  html, body { overflow-x: clip; }
   body {
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
@@ -168,11 +169,24 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .c-blue { color: var(--blue); }
 
   /* Panels */
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
-  @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+  .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-bottom: 16px; }
+  .grid-2 > * { min-width: 0; }
+  @media (max-width: 960px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
   .panel {
     background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
     padding: 16px 18px; box-shadow: var(--shadow); margin-bottom: 16px;
+    scroll-margin-top: 62px;
+  }
+  .mkt-strip-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .mkt-idx-grid {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 18px;
+  }
+  .mkt-idx-item { display: flex; align-items: baseline; gap: 6px; }
+  .mkt-turnover-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .modal-meta-strip {
+    margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--border);
   }
   .panel-title {
     font-size: 15px; font-weight: 700; margin: 0 0 12px; display: flex;
@@ -405,72 +419,112 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   /* Comprehensive Mobile & Small-Screen Adaptation */
   @media (max-width: 768px) {
     body { font-size: 13px; -webkit-text-size-adjust: 100%; }
-    .container { padding: 10px 11px calc(68px + env(safe-area-inset-bottom, 0px)); }
+    .container { padding: 10px 10px calc(76px + env(safe-area-inset-bottom, 0px)); }
     .topbar { gap: 8px; margin-bottom: 8px; }
-    .title-wrap h1 { font-size: 17.5px; line-height: 1.3; }
-    .title-wrap .sub { font-size: 11.5px; line-height: 1.35; }
-    .topbar-controls { width: 100%; flex-wrap: nowrap; gap: 6px; }
-    .global-search-bar { flex: 1; min-width: 0; padding: 5px 9px; }
-    .global-search-bar input { min-width: 0; font-size: 16px; } /* 16px prevents iOS Safari zoom on tap */
-    .theme-toggle { padding: 7px 10px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+    .title-wrap { width: 100%; }
+    .title-wrap h1 { font-size: 17px; line-height: 1.3; }
+    .title-wrap .sub { font-size: 11px; line-height: 1.4; }
 
-    /* Sticky horizontal swipe tab bar on mobile */
+    /* 2-row topbar controls: full-width search on Row 1, 3 equal-width action buttons on Row 2 */
+    .topbar-controls { width: 100%; flex-wrap: wrap; gap: 6px; }
+    .global-search-bar { flex: 1 1 100%; width: 100%; min-width: 0; padding: 6px 10px; }
+    .global-search-bar input { min-width: 0; font-size: 15px; }
+    .topbar-controls > .theme-toggle {
+      flex: 1 1 0; justify-content: center; text-align: center;
+      padding: 6px 6px; font-size: 12px; white-space: nowrap; min-width: 0;
+    }
+
+    /* Sticky horizontal swipe tab bar on mobile with subtle edge hint */
     .topbar-nav-sticky {
       position: sticky; top: 0; z-index: 90;
       background: var(--bg);
-      margin: 0 -11px 12px; padding: 6px 11px 8px;
+      margin: 0 -10px 10px; padding: 5px 10px 7px;
       border-bottom: 1px solid var(--border);
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
     }
     .tab-bar {
       display: flex; flex-wrap: nowrap; width: 100%;
       overflow-x: auto; -webkit-overflow-scrolling: touch;
-      scrollbar-width: none; padding: 4px; gap: 4px;
+      scrollbar-width: none; padding: 3px; gap: 4px;
+      -webkit-mask-image: linear-gradient(to right, #000 0%, #000 93%, transparent 100%);
+      mask-image: linear-gradient(to right, #000 0%, #000 93%, transparent 100%);
     }
     .tab-bar::-webkit-scrollbar { display: none; }
-    .tab-btn { padding: 6px 11px; font-size: 12.5px; flex-shrink: 0; }
+    .tab-btn { padding: 5.5px 10px; font-size: 12px; flex-shrink: 0; }
 
-    .global-search-banner { padding: 10px 12px; margin-bottom: 12px; }
+    /* Compact 2x2 market benchmark strip & mobile-friendly swipeable chart */
+    .mkt-panel { padding: 10px 11px !important; margin-bottom: 10px !important; }
+    .mkt-strip-head { gap: 8px; }
+    .mkt-idx-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 8px; width: 100%;
+    }
+    .mkt-idx-item {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 5px 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+      min-width: 0; overflow: hidden;
+    }
+    .mkt-idx-item > span:first-child { font-size: 11px !important; white-space: nowrap; }
+    .mkt-idx-nums { display: flex; align-items: baseline; justify-content: space-between; width: 100%; gap: 4px; }
+    .mkt-idx-item strong { font-size: 13.5px !important; }
+    .mkt-idx-nums > span { font-size: 11px !important; }
+    .mkt-turnover-row {
+      width: 100%; justify-content: space-between; gap: 6px;
+      padding-top: 2px;
+    }
+    .mkt-turnover-row > div { font-size: 11.5px !important; }
+    .mkt-turnover-row strong { font-size: 13px !important; }
+    .mkt-svg-box { padding: 8px 8px 4px; }
+    #mktChartSvgWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    #mktChartSvgWrap svg { min-width: 580px; }
+
+    /* When viewing sub-tabs on mobile, hide the 8-KPI overview wall so tab content appears immediately */
+    body.mob-subtab-active .kpi-grid { display: none !important; }
+    body.mob-subtab-active .mkt-panel { margin-bottom: 10px !important; }
+
+    .global-search-banner { padding: 10px 11px; margin-bottom: 10px; }
 
     /* Compact 2x4 KPI grid */
-    .kpi-grid { gap: 8px; margin-bottom: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .kpi-card { padding: 10px 11px; border-radius: 10px; }
-    .kpi-label { font-size: 11.5px; margin-bottom: 3px; }
-    .kpi-val { font-size: 18px; }
+    .kpi-grid { gap: 7px; margin-bottom: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kpi-card { padding: 9px 10px; border-radius: 10px; }
+    .kpi-label { font-size: 11px; margin-bottom: 2px; }
+    .kpi-val { font-size: 17px; }
     .kpi-sub { font-size: 10.5px; line-height: 1.35; }
 
     /* Panels & cards */
-    .panel { padding: 12px 12px; border-radius: 11px; margin-bottom: 12px; }
-    .panel-title { font-size: 14px; margin-bottom: 10px; gap: 4px; }
+    .panel { padding: 11px 11px; border-radius: 11px; margin-bottom: 11px; scroll-margin-top: 56px; }
+    .panel-title { font-size: 14px; margin-bottom: 9px; gap: 4px; }
     .panel-title small { font-size: 11px; line-height: 1.4; width: 100%; }
-    .theme-grid { gap: 10px; grid-template-columns: 1fr !important; }
-    .theme-card { padding: 11px 11px; border-radius: 10px; }
-    .stock-grid { grid-template-columns: 1fr; gap: 7px; }
-    .stock-list.scrollable { max-height: 430px; }
-    .stock-item { padding: 8px 10px; }
+    .theme-grid { gap: 9px; grid-template-columns: minmax(0, 1fr) !important; }
+    .theme-card { padding: 10px 10px; border-radius: 10px; }
+    .stock-grid { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+    .stock-list.scrollable { max-height: 410px; }
+    .stock-item { padding: 8px 9px; }
+    .omni-item { padding: 9px 10px; }
     .si-sub { white-space: normal; word-break: break-word; text-align: right; line-height: 1.35; }
-    .bar-row { grid-template-columns: 102px 1fr 56px; gap: 7px; }
+    .bar-row { grid-template-columns: 96px 1fr 52px; gap: 6px; }
     .bar-label { font-size: 11.5px; }
-    .card-action-btn { padding: 4px 10px; font-size: 11.5px; }
+    .card-action-btn { padding: 4px 9px; font-size: 11.5px; }
+    .pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
     /* Collapsible mobile filter bar */
-    .filter-bar { gap: 7px; margin-bottom: 10px; }
-    .filter-bar input { min-width: 0; flex: 1 1 170px; font-size: 16px; padding: 7px 10px; }
-    .filter-bar select { font-size: 15px; padding: 7px 9px; flex: 1 1 calc(50% - 4px); min-width: 120px; }
+    .filter-bar { gap: 6px; margin-bottom: 9px; }
+    .filter-bar input { min-width: 0; flex: 1 1 160px; font-size: 15px; padding: 7px 10px; }
+    .filter-bar select { font-size: 14px; padding: 6px 8px; flex: 1 1 calc(50% - 4px); min-width: 110px; }
     .mob-filter-toggle {
       display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-      padding: 7px 11px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 600;
+      padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 600;
       cursor: pointer; white-space: nowrap; flex-shrink: 0;
     }
     .mob-filter-toggle.active { border-color: var(--blue); color: var(--blue); background: var(--blue-soft); }
     .filter-bar.has-mob-toggle:not(.mob-expanded) select { display: none; }
 
-    /* Mobile tables with frozen stock-name column on horizontal scroll */
-    .table-wrap { -webkit-overflow-scrolling: touch; border-radius: 9px; }
-    table { font-size: 12px; }
-    th, td { padding: 8px 8px; }
-    .proc-cell { min-width: 185px; max-width: 250px; font-size: 11.5px; }
+    /* Mobile tables with compact frozen stock-name column on horizontal scroll */
+    .table-wrap { -webkit-overflow-scrolling: touch; border-radius: 9px; max-width: 100%; }
+    table { font-size: 11.5px; }
+    th, td { padding: 7px 7px; }
+    .proc-cell { min-width: 175px; max-width: 235px; font-size: 11px; }
     table[data-stock-col="1"] th:nth-child(1),
     table[data-stock-col="1"] td:nth-child(1):not([colspan]),
     table[data-stock-col="2"] th:nth-child(2),
@@ -479,7 +533,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     table[data-stock-col="3"] td:nth-child(3):not([colspan]) {
       position: sticky; left: 0; z-index: 2;
       background: var(--surface);
-      box-shadow: 2px 0 6px rgba(15, 23, 42, 0.07);
+      width: 122px; min-width: 116px; max-width: 126px;
+      overflow: hidden; white-space: normal; word-break: break-word;
+      box-shadow: 2px 0 6px rgba(15, 23, 42, 0.08);
+    }
+    table[data-stock-col="1"] td:nth-child(1) > div,
+    table[data-stock-col="2"] td:nth-child(2) > div,
+    table[data-stock-col="3"] td:nth-child(3) > div {
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+      flex-wrap: wrap !important; white-space: normal !important;
     }
     table[data-stock-col="1"] th:nth-child(1),
     table[data-stock-col="2"] th:nth-child(2),
@@ -490,26 +552,41 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     /* Tooltips clamped to phone screen width */
     .mkt-tooltip, .chart-tooltip {
-      white-space: normal; max-width: calc(100vw - 36px); font-size: 11px; line-height: 1.45;
+      white-space: normal; max-width: calc(100vw - 32px); font-size: 11px; line-height: 1.45;
     }
 
-    /* Native bottom-sheet style modal on mobile */
+    /* Native bottom-sheet modal with sleek 1-line sticky title bar & readable charts */
     .modal-backdrop { padding: 0; align-items: flex-end; }
     .modal {
-      max-width: 100%; max-height: 92vh; max-height: 92dvh;
-      border-radius: 16px 16px 0 0;
-      padding: 14px 13px calc(22px + env(safe-area-inset-bottom, 0px));
+      width: 100%; max-width: 100%; max-height: 92vh; max-height: 92dvh;
+      border-radius: 16px 16px 0 0; overflow-x: hidden;
+      padding: 12px 12px calc(24px + env(safe-area-inset-bottom, 0px));
     }
     .modal-header {
-      position: sticky; top: -14px; z-index: 15;
-      background: var(--surface); margin: -14px -13px 12px;
-      padding: 13px 13px 10px; border-radius: 16px 16px 0 0;
+      position: sticky; top: -12px; z-index: 15;
+      background: var(--surface); margin: -12px -12px 10px;
+      padding: 11px 12px 9px; border-radius: 16px 16px 0 0;
+      align-items: center;
     }
-    .modal-close { width: 36px; height: 36px; font-size: 20px; flex-shrink: 0; }
-    .detail-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-    .dk-box { padding: 7px 9px; }
-    .dk-box .v { font-size: 14px; }
+    #mTitle { font-size: 16.5px !important; line-height: 1.25; }
+    .modal-close { width: 32px; height: 32px; font-size: 19px; flex-shrink: 0; }
+    .summary-box { padding: 9px 10px; font-size: 12px; word-break: break-word; }
+    .detail-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .dk-box { padding: 7px 8px; }
+    .dk-box .v { font-size: 13.5px; }
+    .chart-box { padding: 9px 9px; }
+    .m-chart-head { flex-direction: column !important; align-items: flex-start !important; gap: 3px; font-size: 11px !important; }
+    #mChartSvgWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    #mChartSvgWrap svg { min-width: 520px; }
+
+    /* Compact circular FAB that won't cover card buttons */
+    .mobile-fab-wrap { right: 10px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); gap: 7px; }
     .mobile-fab-wrap.visible { display: flex; }
+    .mobile-fab-btn {
+      width: 40px; height: 40px; padding: 0; border-radius: 50%;
+      font-size: 15px; opacity: 0.9;
+    }
+    .mobile-fab-btn .fab-lbl { display: none; }
   }
   .hidden { display: none !important; }
 </style>
@@ -553,18 +630,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <!-- Market Benchmark Strip + Interactive Intraday Index & Volume-Surge Chart -->
   {% if market_overview.indices %}
-  <div class="panel" style="padding:12px 16px;margin-bottom:14px;">
-    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:18px;">
+  <div class="panel mkt-panel" style="padding:12px 16px;margin-bottom:14px;">
+    <div class="mkt-strip-head">
+      <div class="mkt-idx-grid">
         {% for ix in market_overview.indices %}
-        <div style="display:flex;align-items:baseline;gap:6px;">
+        <div class="mkt-idx-item">
           <span style="font-size:12.5px;color:var(--text-muted);font-weight:600;">{{ ix.name }}</span>
-          <strong style="font-size:15px;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%.2f"|format(ix.close) }}</strong>
-          <span style="font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%+.2f"|format(ix.pct_chg) }}%</span>
+          <div class="mkt-idx-nums" style="display:inline-flex;align-items:baseline;gap:5px;">
+            <strong style="font-size:15px;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%.2f"|format(ix.close) }}</strong>
+            <span style="font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%+.2f"|format(ix.pct_chg) }}%</span>
+          </div>
         </div>
         {% endfor %}
       </div>
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div class="mkt-turnover-row">
         {% if market_overview.total_market_amount > 0 %}
         <div style="font-size:12.5px;color:var(--text-muted);">
           沪深总成交 <strong style="color:var(--text);font-size:14px;">{{ market_amount_str }}</strong>
@@ -1345,30 +1424,30 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 <!-- Mobile Floating Quick-Search & Back-to-Top Buttons -->
 <div class="mobile-fab-wrap" id="mobileFabWrap">
-  <button type="button" class="mobile-fab-btn primary" id="mobFabSearchBtn" title="全局搜票">🔍 搜票</button>
-  <button type="button" class="mobile-fab-btn" id="mobFabTopBtn" title="回到顶部">↑ 顶部</button>
+  <button type="button" class="mobile-fab-btn primary" id="mobFabSearchBtn" title="全局搜票">🔍<span class="fab-lbl"> 搜票</span></button>
+  <button type="button" class="mobile-fab-btn" id="mobFabTopBtn" title="回到顶部">↑<span class="fab-lbl"> 顶部</span></button>
 </div>
 
 <!-- Stock Detail Modal -->
 <div class="modal-backdrop" id="detailModal">
   <div class="modal">
     <div class="modal-header">
-      <div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h2 id="mTitle" style="margin:0;font-size:19px;"></h2>
-          <span id="mBadges"></span>
-        </div>
-        <div id="mSub" style="font-size:12.5px;color:var(--text-muted);margin-top:3px;"></div>
+      <div style="min-width:0;flex:1;">
+        <h2 id="mTitle" style="margin:0;font-size:19px;"></h2>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-        <button type="button" class="card-action-btn" id="mGlobalTrackBtn" style="padding:5px 10px;font-size:12px;" title="关闭弹窗并在全站 10 大模块仅锁定追踪该股">🔍 全站追踪</button>
+        <button type="button" class="card-action-btn" id="mGlobalTrackBtn" style="padding:5px 9px;font-size:12px;" title="关闭弹窗并在全站 10 大模块仅锁定追踪该股">🔍 全站追踪</button>
         <button class="modal-close" id="modalCloseBtn">×</button>
       </div>
+    </div>
+    <div class="modal-meta-strip">
+      <div id="mBadges" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;"></div>
+      <div id="mSub" style="font-size:12px;color:var(--text-muted);margin-top:4px;line-height:1.45;"></div>
     </div>
     <div class="summary-box" id="mSummary"></div>
     <div class="detail-kpis" id="mKpis"></div>
     <div class="chart-box" id="mChartBox">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;color:var(--text-muted);">
+      <div class="m-chart-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;color:var(--text-muted);">
         <span id="mChartTitle">当日 1 分钟分时涨停轨迹</span>
         <span>红线：分时价 ｜ 橙线：均价 ｜ 红虚线：涨停价 ｜ 灰虚线：昨收</span>
       </div>
@@ -1611,6 +1690,11 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     btn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    document.body.classList.toggle("mob-subtab-active", btn.dataset.tab !== "overview");
+    if (window.innerWidth <= 768 && btn.dataset.tab !== "overview") {
+      const sec = document.getElementById("tab-" + btn.dataset.tab);
+      if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
     const target = btn.dataset.tab;
     ["overview", "potential-tab", "cap-inflow-tab", "ma-scan-tab", "counter-tab", "policy-tab", "zt-table", "lhb-table", "zbdt-table", "prev-table"].forEach(id => {
       const sec = document.getElementById("tab-" + id);
@@ -1649,12 +1733,14 @@ function initMarketIntradayChart() {
   const toggleBtn = document.getElementById("mktChartToggleBtn");
   if (!wrap || !tr.enabled || !(tr.bars || []).length) return;
 
-  wrap.classList.remove("hidden");
+  const isMobileInit = window.innerWidth <= 768;
+  wrap.classList.toggle("hidden", isMobileInit);
   if (toggleBtn) {
     toggleBtn.style.display = "inline-flex";
+    toggleBtn.textContent = isMobileInit ? "📈 展开趋势放量图" : "📉 收起趋势与放量图";
     toggleBtn.addEventListener("click", () => {
       const hidden = wrap.classList.toggle("hidden");
-      toggleBtn.textContent = hidden ? "📈 展开趋势与放量图" : "📉 收起趋势与放量图";
+      toggleBtn.textContent = hidden ? "📈 展开趋势放量图" : "📉 收起趋势与放量图";
     });
   }
 
