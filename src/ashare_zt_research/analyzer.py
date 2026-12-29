@@ -10,6 +10,7 @@ import pandas as pd
 
 from .anomaly import evaluate_anomaly_control
 from .fetcher import code_to_board_type, code_to_market, format_hhmmss, now_cst
+from .synthesis import build_omni_resonance_picks
 from .lhb import (
     analyze_lhb_chip_structure,
     build_today_hot_money_radar,
@@ -446,6 +447,8 @@ def build_daily_report(
     market_ma_scan_raw: dict[str, Any] | None = None,
     big_money_radar_raw: dict[str, Any] | None = None,
     counter_trend_raw: dict[str, Any] | None = None,
+    capital_inflow_raw: dict[str, Any] | None = None,
+    omni_verification_raw: dict[str, Any] | None = None,
     seal_events_raw: dict[str, dict[str, Any]] | None = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
@@ -1131,6 +1134,17 @@ def build_daily_report(
         intraday_trend=mo_raw.get("intraday_trend") or {},
     )
 
+    omni_picks = build_omni_resonance_picks(
+        zt_stocks=zt_stocks,
+        capital_inflow_radar=capital_inflow_raw,
+        market_ma_stocks=market_ma_stocks,
+        counter_trend_resisters=counter_trend_raw,
+        lhb_stocks=lhb_stocks,
+        theme_clusters=theme_clusters,
+        policy_signals=policy_signals,
+        big_money_radar=big_money_radar_raw,
+    )
+
     return DailyResearchReport(
         trade_date=date_dash,
         generated_at=now_cst().strftime("%Y-%m-%d %H:%M:%S CST"),
@@ -1152,6 +1166,9 @@ def build_daily_report(
         ths_snapshot=ths_snapshot,
         big_money_radar=big_money_radar_raw or {},
         counter_trend_resisters=counter_trend_raw or {},
+        capital_inflow_radar=capital_inflow_raw or {},
+        omni_picks=omni_picks,
+        omni_verification=omni_verification_raw or {},
         lhb_hot_money_radar=build_today_hot_money_radar(lhb_stocks),
         lhb_hot_money_catalog=get_hot_money_catalog(),
         market_ma_align_stocks=market_ma_stocks,

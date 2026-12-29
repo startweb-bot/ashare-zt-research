@@ -1885,10 +1885,10 @@ class AShareFetcher:
                 by_stage[st].append(h)
 
         caps = {
-            "四线合一·刚突破": 60,
-            "四线合一·紧密粘合": 40,
-            "三线合一·刚突破": 60,
-            "三线合一·紧密粘合": 40,
+            "四线合一·刚突破": 200,
+            "四线合一·紧密粘合": 200,
+            "三线合一·刚突破": 200,
+            "三线合一·紧密粘合": 200,
         }
         selected: list[dict[str, Any]] = []
         for st, limit in caps.items():

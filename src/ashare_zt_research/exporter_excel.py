@@ -1199,5 +1199,252 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_ct.auto_filter.ref = f"A1:{get_column_letter(len(ct_headers))}{ws_ct.max_row}"
     _apply_table_widths(ws_ct, [6, 11, 18, 10, 12, 16, 13, 14, 18, 26, 13, 14, 15, 13, 14, 11, 11, 10, 9, 15, 48])
 
+    # ------------------------------------------------------------------
+    # Sheet 14: 高占比资金抢筹榜 (主力净入÷流通市值 + 主力净入÷成交额)
+    # ------------------------------------------------------------------
+    ci = report.capital_inflow_radar or {}
+    ws_ci = wb.create_sheet("高占比资金抢筹榜")
+    ci_headers = [
+        "序号",
+        "抢筹综合分",
+        "抢筹分层",
+        "属性分组",
+        "代码",
+        "名称",
+        "交易权限标记",
+        "所属行业",
+        "核心概念标签",
+        "涨跌幅(%)",
+        "收盘价",
+        "占流通市值比(%)",
+        "特大单占流比(%)",
+        "占成交额比(%)",
+        "当日主力净额(万)",
+        "特大单净额(万)",
+        "近5日主力(万)",
+        "5日占流比(%)",
+        "5日净入天数",
+        "成交额(亿)",
+        "换手率(%)",
+        "流通市值(亿)",
+        "今日涨停",
+        "叠加均线合一",
+        "双口径抢筹拆解说明",
+    ]
+    ws_ci.append(ci_headers)
+    _style_header_row(ws_ci, 1, len(ci_headers))
+    for i, x in enumerate(ci.get("items") or [], start=1):
+        bt = x.get("board_type", "主板")
+        perm = "⚠️创业板(需权限)" if bt == "创业板" else ("⚠️科创板(需权限)" if bt == "科创板" else ("北交所(需权限)" if bt == "北交所" else "主板(可直接买卖)"))
+        ind_str = x.get("industry", "") + (f"·{x.get('sub_industry')}" if x.get("sub_industry") else "")
+        is_bc = bool(x.get("is_bluechip"))
+        ws_ci.append(
+            [
+                i,
+                x.get("inflow_score", 0),
+                x.get("tier", ""),
+                "权重蓝筹(置底)" if is_bc else "高弹性标的",
+                x.get("code", ""),
+                x.get("name", ""),
+                perm,
+                ind_str,
+                "、".join(x.get("concepts") or []),
+                x.get("pct_chg", 0),
+                x.get("close_price", 0),
+                x.get("main_net_mv_pct", 0),
+                x.get("super_net_mv_pct", 0),
+                x.get("main_net_pct", 0),
+                round(x.get("main_net_amount", 0) / 1e4, 1),
+                round(x.get("super_net_amount", 0) / 1e4, 1),
+                round(x.get("main_net_5d", 0) / 1e4, 1),
+                x.get("net_5d_mv_pct", 0),
+                x.get("pos_days_5d", 0),
+                round(x.get("turnover_amount", 0) / 1e8, 2),
+                x.get("turnover_rate", 0),
+                round(x.get("circulating_mv", 0) / 1e8, 2),
+                "涨停" if x.get("is_zt_today") else "",
+                x.get("ma_align_stage", ""),
+                x.get("inflow_note", ""),
+            ]
+        )
+        r_i = i + 1
+        ws_ci.row_dimensions[r_i].height = 28
+        for c_i in range(1, len(ci_headers) + 1):
+            cell = ws_ci.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (8, 9, 25) else "center",
+                vertical="center",
+                wrap_text=(c_i in (9, 25)),
+            )
+        if x.get("tier") == "重金扫货·锁仓主升":
+            ws_ci.cell(row=r_i, column=3).font = RED_FONT
+            ws_ci.cell(row=r_i, column=3).fill = RED_BG
+        elif x.get("tier") == "潜伏吸筹·暗中建仓":
+            ws_ci.cell(row=r_i, column=3).font = AMBER_FONT
+            ws_ci.cell(row=r_i, column=3).fill = AMBER_BG
+        if bt in ("创业板", "科创板"):
+            ws_ci.cell(row=r_i, column=7).font = AMBER_FONT
+            ws_ci.cell(row=r_i, column=7).fill = AMBER_BG
+        ws_ci.cell(row=r_i, column=10).font = RED_FONT if x.get("pct_chg", 0) >= 0 else GREEN_FONT
+        ws_ci.cell(row=r_i, column=12).font = RED_FONT
+        ws_ci.cell(row=r_i, column=14).font = RED_FONT
+        ws_ci.cell(row=r_i, column=15).font = RED_FONT
+
+    ws_ci.freeze_panes = "G2"
+    ws_ci.auto_filter.ref = f"A1:{get_column_letter(len(ci_headers))}{ws_ci.max_row}"
+    _apply_table_widths(ws_ci, [6, 11, 18, 14, 10, 12, 16, 18, 26, 11, 10, 14, 13, 13, 15, 14, 14, 12, 11, 11, 10, 13, 9, 15, 52])
+
+    # ------------------------------------------------------------------
+    # Sheet 15: 全维多模块共振严选 (跨全模块交叉验证核心标的)
+    # ------------------------------------------------------------------
+    om = report.omni_picks or {}
+    ws_om = wb.create_sheet("全维多模块共振严选")
+    om_headers = [
+        "序号",
+        "全维共振分",
+        "共振维度数",
+        "严选赛道分组",
+        "代码",
+        "名称",
+        "板块权限",
+        "所属行业",
+        "核心概念",
+        "涨跌幅(%)",
+        "收盘价",
+        "命中模块清单",
+        "占流通市值比(%)",
+        "主力净占比(%)",
+        "成交额(亿)",
+        "流通市值(亿)",
+        "全方位入选逻辑拆解",
+        "安全与排雷核验",
+    ]
+    ws_om.append(om_headers)
+    _style_header_row(ws_om, 1, len(om_headers))
+    b_title_map = {b.get("key"): b.get("title", "") for b in (om.get("buckets") or [])}
+    for i, x in enumerate(om.get("items") or [], start=1):
+        bt = x.get("board_type", "主板")
+        perm = "⚠️创业板(需权限)" if bt == "创业板" else ("⚠️科创板(需权限)" if bt == "科创板" else ("北交所(需权限)" if bt == "北交所" else "主板(可直接买卖)"))
+        ws_om.append(
+            [
+                i,
+                x.get("omni_score", 0),
+                f"{x.get('dim_count', 0)}维共振",
+                b_title_map.get(x.get("bucket"), x.get("bucket", "")),
+                x.get("code", ""),
+                x.get("name", ""),
+                perm,
+                x.get("industry", ""),
+                "、".join(x.get("concepts") or []),
+                x.get("pct_chg", 0),
+                x.get("close_price", 0),
+                " + ".join(x.get("dimensions") or []),
+                x.get("main_net_mv_pct", 0),
+                x.get("main_net_pct", 0),
+                round(x.get("turnover_amount", 0) / 1e8, 2),
+                round(x.get("circulating_mv", 0) / 1e8, 2),
+                x.get("reason_summary", ""),
+                x.get("safety_note", ""),
+            ]
+        )
+        r_i = i + 1
+        ws_om.row_dimensions[r_i].height = 30
+        for c_i in range(1, len(om_headers) + 1):
+            cell = ws_om.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (8, 9, 12, 17, 18) else "center",
+                vertical="center",
+                wrap_text=(c_i in (9, 12, 17)),
+            )
+        ws_om.cell(row=r_i, column=2).font = RED_FONT
+        ws_om.cell(row=r_i, column=10).font = RED_FONT if x.get("pct_chg", 0) >= 0 else GREEN_FONT
+
+    ws_om.freeze_panes = "G2"
+    ws_om.auto_filter.ref = f"A1:{get_column_letter(len(om_headers))}{ws_om.max_row}"
+    _apply_table_widths(ws_om, [6, 11, 11, 24, 10, 12, 16, 14, 24, 11, 10, 28, 14, 13, 11, 12, 56, 26])
+
+    # ------------------------------------------------------------------
+    # Sheet 16: 上期严选次日实盘验证与归因复盘
+    # ------------------------------------------------------------------
+    ov = report.omni_verification or {}
+    ws_ov = wb.create_sheet("上期严选次日验证与归因")
+    ov_headers = [
+        "序号",
+        "选股交易日",
+        "验证交易日",
+        "走势核验结论",
+        "核心背离败因",
+        "原严选赛道",
+        "代码",
+        "名称",
+        "所属行业",
+        "前日共振分",
+        "前日涨幅(%)",
+        "次日开盘(%)",
+        "次日最高(%)",
+        "次日最低(%)",
+        "次日收盘(%)",
+        "次日量比",
+        "前日主力净入(万)",
+        "次日主力净额(万)",
+        "板块次日涨跌(%)",
+        "完整走势验证与不一致深度归因结论",
+    ]
+    ws_ov.append(ov_headers)
+    _style_header_row(ws_ov, 1, len(ov_headers))
+    for i, x in enumerate(ov.get("items") or [], start=1):
+        ws_ov.append(
+            [
+                i,
+                ov.get("pick_date", ""),
+                ov.get("verify_date", ""),
+                x.get("verdict_label", ""),
+                x.get("primary_cause", "") or "符合预期",
+                x.get("bucket_title", ""),
+                x.get("code", ""),
+                x.get("name", ""),
+                x.get("industry", ""),
+                x.get("pick_score", 0),
+                x.get("pick_pct_chg", 0),
+                x.get("open_pct", 0),
+                x.get("high_pct", 0),
+                x.get("low_pct", 0),
+                x.get("close_pct", 0),
+                x.get("vol_chg_ratio", 1.0),
+                round(x.get("pick_main_net", 0) / 1e4, 1),
+                round(x.get("next_main_net", 0) / 1e4, 1) if x.get("has_next_flow") else "",
+                x.get("sector_next_pct") if x.get("sector_next_pct") is not None else "",
+                x.get("diagnosis", ""),
+            ]
+        )
+        r_i = i + 1
+        ws_ov.row_dimensions[r_i].height = 36
+        for c_i in range(1, len(ov_headers) + 1):
+            cell = ws_ov.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(
+                horizontal="left" if c_i in (9, 20) else "center",
+                vertical="center",
+                wrap_text=(c_i == 20),
+            )
+        st_code = x.get("status")
+        if st_code == "matched":
+            ws_ov.cell(row=r_i, column=4).font = RED_FONT
+            ws_ov.cell(row=r_i, column=4).fill = RED_BG
+        elif st_code == "diverged":
+            ws_ov.cell(row=r_i, column=4).font = GREEN_FONT
+            ws_ov.cell(row=r_i, column=5).font = AMBER_FONT
+            ws_ov.cell(row=r_i, column=5).fill = AMBER_BG
+        ws_ov.cell(row=r_i, column=15).font = RED_FONT if x.get("close_pct", 0) >= 0 else GREEN_FONT
+
+    ws_ov.freeze_panes = "I2"
+    ws_ov.auto_filter.ref = f"A1:{get_column_letter(len(ov_headers))}{ws_ov.max_row}"
+    _apply_table_widths(ws_ov, [6, 12, 12, 20, 20, 24, 10, 12, 14, 11, 12, 12, 12, 12, 12, 10, 15, 15, 14, 68])
+
     wb.save(out)
     return out

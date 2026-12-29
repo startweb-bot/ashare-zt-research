@@ -11,6 +11,7 @@ build/
 cache/
 reports/
 site/
+output/
 
 # OS & editor files
 .DS_Store

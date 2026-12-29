@@ -13,12 +13,14 @@ import requests
 
 from .analyzer import build_daily_report, format_yuan
 from .big_money import fetch_big_money_radar
+from .capital_inflow import fetch_high_ratio_capital_inflow
 from .counter_trend import fetch_counter_trend_resisters
 from .exporter_excel import export_excel
 from .exporter_html import export_html
 from .exporter_pages import update_pages_site
 from .fetcher import AShareFetcher, now_cst
 from .models import DailyResearchReport
+from .omni_verification import fetch_and_verify_previous_omni_picks
 from .seal_monitor import fetch_seal_order_events
 
 
@@ -162,6 +164,21 @@ def _send_optional_webhooks(report: DailyResearchReport, html_name: str, pages_u
         f"• 昨涨停均涨 {s.prev_zt_avg_pct:+.2f}%（红盘率 {s.prev_zt_red_rate_pct}%）｜ 连板晋级率 {s.lianban_promotion_rate_pct}%",
         f"• 核心题材：{top_themes or '分散'}",
     ]
+    om = report.omni_picks or {}
+    if om.get("enabled") and om.get("items"):
+        omni_top = "、".join(
+            f"{it['name']}({it.get('dim_count', 0)}维·{float(it.get('omni_score') or 0):.0f}分)"
+            for it in (om.get("items") or [])[:4]
+            if it.get("name")
+        )
+        lines.append(f"• 🎯 核心严选池（共 {om.get('total_selected', len(om.get('items') or []))} 只）：{omni_top}")
+    ov = report.omni_verification or {}
+    if ov.get("enabled") and int(ov.get("total_picks") or 0) > 0:
+        lines.append(
+            f"• 📋 上期({ov.get('pick_date')})严选次日回验：一致 {ov.get('matched_count', 0)}/{ov.get('total_picks', 0)} 只"
+            f"（一致率 {float(ov.get('match_rate_pct') or 0):.1f}%｜均收 {float(ov.get('avg_close_pct') or 0):+.2f}% / "
+            f"均高 {float(ov.get('avg_high_pct') or 0):+.2f}%）"
+        )
     if s.lhb_count:
         lines.append(
             f"• 龙虎榜：{s.lhb_count} 只上榜（涨停 {s.zt_on_lhb_count} 只），机构净买 {format_yuan(s.lhb_inst_net_total)}；焦点：{top_lhb}"
@@ -467,6 +484,113 @@ def main(argv: list[str] | None = None) -> int:
             f"主力净入托盘 {counter_trend_raw.get('main_inflow_count', 0)} 只）"
         )
 
+    # Full-market high-ratio capital inflow scanner ('资金高占比抢筹雷达')
+    capital_inflow_raw: dict = {}
+    if not args.no_fund_flow:
+        print("    正在扫描全市场「高占比资金抢筹（主力净流入占流通市值比 + 占成交额比）」标的...")
+        seed_quotes: dict[str, dict] = {}
+        for _, r_zt in zt_df.iterrows():
+            c_z = str(r_zt.get("代码", "")).zfill(6)
+            if c_z:
+                seed_quotes[c_z] = {
+                    "name": str(r_zt.get("名称", "")).strip(),
+                    "close_price": float(r_zt.get("最新价") or 0.0),
+                    "pct_chg": float(r_zt.get("涨跌幅") or 0.0),
+                    "turnover_amount": float(r_zt.get("成交额") or 0.0),
+                    "turnover_rate": float(r_zt.get("换手率") or 0.0),
+                    "circulating_mv": float(r_zt.get("流通市值") or 0.0),
+                    "industry": str((concepts_map.get(c_z) or {}).get("industry") or r_zt.get("所属行业") or ""),
+                    "sub_industry": str((concepts_map.get(c_z) or {}).get("sub_industry") or ""),
+                    "concepts": list((concepts_map.get(c_z) or {}).get("concepts") or []),
+                }
+        for _, r_zb in zb_df.iterrows():
+            c_b = str(r_zb.get("代码", "")).zfill(6)
+            if c_b and c_b not in seed_quotes:
+                seed_quotes[c_b] = {
+                    "name": str(r_zb.get("名称", "")).strip(),
+                    "close_price": float(r_zb.get("最新价") or 0.0),
+                    "pct_chg": float(r_zb.get("涨跌幅") or 0.0),
+                    "turnover_amount": float(r_zb.get("成交额") or 0.0),
+                    "turnover_rate": float(r_zb.get("换手率") or 0.0),
+                    "circulating_mv": float(r_zb.get("流通市值") or 0.0),
+                    "industry": str(r_zb.get("所属行业") or ""),
+                }
+        for m_it in (market_ma_scan_raw.get("items") or []):
+            c_m = str(m_it.get("code") or "").zfill(6)
+            if c_m and c_m not in seed_quotes:
+                seed_quotes[c_m] = {
+                    "name": str(m_it.get("name") or "").strip(),
+                    "close_price": float(m_it.get("close_price") or 0.0),
+                    "pct_chg": float(m_it.get("pct_chg") or 0.0),
+                    "turnover_amount": float(m_it.get("turnover_amount") or 0.0),
+                    "turnover_rate": float(m_it.get("turnover_rate") or 0.0),
+                    "circulating_mv": float(m_it.get("circulating_mv") or 0.0),
+                    "industry": str(m_it.get("industry") or ""),
+                    "sub_industry": str(m_it.get("sub_industry") or ""),
+                    "concepts": list(m_it.get("concepts") or []),
+                }
+        for ct_it in (counter_trend_raw.get("items") or []):
+            c_t = str(ct_it.get("code") or "").zfill(6)
+            if c_t and c_t not in seed_quotes:
+                seed_quotes[c_t] = {
+                    "name": str(ct_it.get("name") or "").strip(),
+                    "close_price": float(ct_it.get("close_price") or 0.0),
+                    "pct_chg": float(ct_it.get("pct_chg") or 0.0),
+                    "turnover_amount": float(ct_it.get("turnover_amount") or 0.0),
+                    "turnover_rate": float(ct_it.get("turnover_rate") or 0.0),
+                    "circulating_mv": float(ct_it.get("circulating_mv") or 0.0),
+                    "industry": str(ct_it.get("industry") or ""),
+                    "sub_industry": str(ct_it.get("sub_industry") or ""),
+                    "concepts": list(ct_it.get("concepts") or []),
+                }
+
+        capital_inflow_raw = fetch_high_ratio_capital_inflow(
+            fetcher=fetcher,
+            date_yyyymmdd=date_yyyymmdd,
+            zt_code_set=zt_code_set,
+            ma_align_map=ma_stage_by_code,
+            fuyao_hot_map=(fuyao_raw.get("hot_map") or {}),
+            seed_quotes=seed_quotes,
+        )
+        if capital_inflow_raw.get("enabled"):
+            ci_tc = capital_inflow_raw.get("tier_counts") or {}
+            print(
+                f"    高占比资金抢筹扫描完成：高弹性 {capital_inflow_raw.get('elastic_count', 0)} 只"
+                f"（主升 {ci_tc.get('重金扫货·锁仓主升', 0)} / 未涨停抢筹 {ci_tc.get('未涨停重金抢筹', 0)} / "
+                f"潜伏吸筹 {ci_tc.get('潜伏吸筹·暗中建仓', 0)}）｜蓝筹单列 {capital_inflow_raw.get('bluechip_count', 0)} 只"
+            )
+
+    # T+1 Next-Day Verification & Post-Mortem of Previous Day's Omni-Resonance Picks
+    print("    正在回验上一交易日「核心严选池」今日实际走势并生成不一致深度归因结论...")
+    zb_code_set = {str(r.get("代码", "")).zfill(6) for _, r in zb_df.iterrows()} if not zb_df.empty else set()
+    dt_code_set = {str(r.get("代码", "")).zfill(6) for _, r in dt_df.iterrows()} if not dt_df.empty else set()
+    sh_pct = 0.0
+    for ix in (market_overview_raw.get("indices") or []):
+        if "上证" in str(ix.get("name") or ""):
+            sh_pct = float(ix.get("pct_chg") or 0.0)
+            break
+    omni_verification_raw = fetch_and_verify_previous_omni_picks(
+        fetcher=fetcher,
+        date_yyyymmdd=date_yyyymmdd,
+        today_zt_codes=zt_code_set,
+        today_zb_codes=zb_code_set,
+        today_dt_codes=dt_code_set,
+        ths_industries=(ths_sector_raw.get("industries") or []),
+        sh_index_pct=sh_pct,
+        out_dir=args.out_dir,
+        site_dir=args.site_dir,
+        pages_url=args.pages_url,
+    )
+    if omni_verification_raw.get("enabled"):
+        print(
+            f"    上期严选池({omni_verification_raw.get('pick_date')})次日验证完成："
+            f"共 {omni_verification_raw.get('total_picks', 0)} 只｜"
+            f"符合预期 {omni_verification_raw.get('matched_count', 0)} 只"
+            f"（一致率 {omni_verification_raw.get('match_rate_pct', 0):.1f}% / "
+            f"给溢价率 {omni_verification_raw.get('profit_opp_rate_pct', 0):.1f}%）｜"
+            f"不一致归因 {omni_verification_raw.get('diverged_count', 0)} 只"
+        )
+
     report = build_daily_report(
         date_yyyymmdd=date_yyyymmdd,
         zt_df=zt_df,
@@ -493,8 +617,12 @@ def main(argv: list[str] | None = None) -> int:
         market_ma_scan_raw=market_ma_scan_raw,
         big_money_radar_raw=big_money_radar_raw,
         counter_trend_raw=counter_trend_raw,
+        capital_inflow_raw=capital_inflow_raw,
+        omni_verification_raw=omni_verification_raw,
         seal_events_raw=seal_events_raw,
     )
+    if (report.omni_picks or {}).get("enabled"):
+        fetcher._write_json_cache(fetcher._day_cache_dir(date_yyyymmdd) / "omni_picks.json", report.omni_picks)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     html_path = export_html(report, args.out_dir / f"zt_report_{date_yyyymmdd}.html")
@@ -518,6 +646,9 @@ def main(argv: list[str] | None = None) -> int:
             "ths_snapshot": report.ths_snapshot,
             "big_money_radar": report.big_money_radar,
             "counter_trend_resisters": report.counter_trend_resisters,
+            "capital_inflow_radar": report.capital_inflow_radar,
+            "omni_picks": report.omni_picks,
+            "omni_verification": report.omni_verification,
             "lhb_hot_money_radar": report.lhb_hot_money_radar,
             "market_ma_scan_meta": report.market_ma_scan_meta,
             "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
@@ -791,6 +922,49 @@ def main(argv: list[str] | None = None) -> int:
                     f"  - [{tier_lbl[:4]}] {bd_s}{x['name']}({x['code']}) [{x['weak_sector']}{x['sector_pct_chg']:+.1f}%] "
                     f"个股{x['pct_chg']:+.2f}%(超额+{x['excess_pct']:.1f}%) | {mn_s} | 额{format_yuan(x['turnover_amount'])}"
                 )
+
+    ci = report.capital_inflow_radar or {}
+    if ci.get("enabled"):
+        ci_tc = ci.get("tier_counts") or {}
+        ci_items = [x for x in (ci.get("items") or []) if not x.get("is_bluechip")]
+        print(
+            f"\n💰 全市场高占比资金抢筹（弹性 {ci.get('elastic_count', 0)} 只｜蓝筹单列 {ci.get('bluechip_count', 0)} 只｜"
+            f"主升 {ci_tc.get('重金扫货·锁仓主升', 0)} / 未涨停抢筹 {ci_tc.get('未涨停重金抢筹', 0)} / "
+            f"潜伏吸筹 {ci_tc.get('潜伏吸筹·暗中建仓', 0)} 只）:"
+        )
+        for x in ci_items[:8]:
+            zt_tag = "[涨停] " if x.get("is_zt_today") else ""
+            print(
+                f"  - [{x.get('tier', '')[:4]}] {zt_tag}{x['name']}({x['code']}) {x['pct_chg']:+.2f}% | "
+                f"主力+{format_yuan(x['main_net_amount'])} (占流值 {x['main_net_mv_pct']:.2f}% / 净占比 {x['main_net_pct']:.1f}%) | "
+                f"流{format_yuan(x['circulating_mv'])}"
+            )
+
+    om = report.omni_picks or {}
+    if om.get("enabled"):
+        print(
+            f"\n🎯 全维多模块共振·核心严选（跨模块核验 {om.get('total_candidates_checked', 0)} 只｜"
+            f"排雷剔除 {om.get('excluded_risk_count', 0)} 只｜严选 {om.get('total_selected', 0)} 只）:"
+        )
+        for b in om.get("buckets") or []:
+            for x in (b.get("items") or [])[:3]:
+                print(
+                    f"  - [{b['title'][2:6]}·{x['dim_count']}维 {x['omni_score']:.0f}分] "
+                    f"{x['name']}({x['code']}) {x['pct_chg']:+.2f}% | {'/'.join(x['dimensions'])} | {x['reason_summary']}"
+                )
+
+    ov = report.omni_verification or {}
+    if ov.get("enabled"):
+        print(
+            f"\n📋 上期核心严选池({ov.get('pick_date')})次日({ov.get('verify_date')})实盘回验："
+            f"一致 {ov.get('matched_count', 0)}/{ov.get('total_picks', 0)} 只"
+            f"（一致率 {ov.get('match_rate_pct', 0):.1f}%｜给溢价率 {ov.get('profit_opp_rate_pct', 0):.1f}%｜"
+            f"均收 {ov.get('avg_close_pct', 0):+.2f}% / 均高 {ov.get('avg_high_pct', 0):+.2f}%）"
+        )
+        print(f"  - 结论: {ov.get('overall_conclusion', '')}")
+        divs = [x for x in (ov.get("items") or []) if x.get("status") == "diverged"]
+        for x in divs[:5]:
+            print(f"  - [❌背离归因·{x.get('primary_cause')}] {x['name']}({x['code']}) 收{x['close_pct']:+.2f}%: {x['diagnosis']}")
 
     print("\n✅ 报告已生成:")
     print(f"  - 交互式 HTML 报告: {html_path.resolve()}")
