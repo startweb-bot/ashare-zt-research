@@ -139,9 +139,13 @@ def apply_ths_cross_validation(
                 s.fuyao_monitor_label = str(fm.get("label") or "重点监控")
                 s.fuyao_monitor_period = str(fm.get("period") or "")
                 f_mon_hits += 1
-                # Upgrade控异动 stage with official exchange monitoring confirmation
+                # Upgrade控异动 stage with official exchange monitoring confirmation (preserve up/down severe_direction)
                 s.anomaly_control_stage = "已触严重异动"
-                s.anomaly_warning = True
+                if not getattr(s, "severe_direction", ""):
+                    s.severe_direction = "up" if getattr(s, "dev_10d_pct", 0.0) >= 45.0 else "down"
+                s.anomaly_warning = getattr(s, "severe_direction", "up") != "down"
+                if getattr(s, "severe_direction", "") == "down":
+                    s.next_day_safe_gain_pct = None
                 prefix = f"【同花顺官方监控名单：{s.fuyao_monitor_label}" + (
                     f" ({s.fuyao_monitor_period})" if s.fuyao_monitor_period else ""
                 ) + "】"

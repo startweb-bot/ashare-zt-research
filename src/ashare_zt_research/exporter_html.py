@@ -790,10 +790,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <!-- TAB 1.2: Potential Screening & Capital Flow -->
   <section id="tab-potential-tab" class="hidden">
-    <div class="panel" id="anomalyRadarPanel">
-      <div class="panel-title">🚦 今日控异动雷达（交易所官方偏离值口径）<small>按沪/深/创/科对应基准指数精确测算：10日+100%、30日+200%、10日同向普通异动4次(主板)/3次(双创)，并测算明日压异动涨幅上限</small></div>
-      <div class="theme-grid" id="anomalyRadarGrid"></div>
-    </div>
     <div class="panel" id="maAlignRadarPanel">
       <div class="panel-title">🧲 今日四线合一 / 三线合一雷达（均线粘合与突破）<small>四线=MA5/10/20/60，三线=MA5/10/20；同时区分「刚突破（前期粘合+一阳穿线起爆）」与「紧密粘合（离散度≤3%）」</small></div>
       <div class="theme-grid grid-2-cards" id="maAlignRadarGrid"></div>
@@ -1458,9 +1454,75 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <!-- TAB 2: ZT Table -->
   <section id="tab-zt-table" class="hidden">
+    <div class="panel" id="anomalyRadarPanel">
+      <div class="panel-title">
+        <span>🚦 交易所三级异动触发全清单 &amp; 控异动压线雷达（沪深北官方规则口径）<small id="anomalyRadarMeta">严格区分「单日龙虎榜公开项（不计次数）」·「3日普通异常波动（发异动公告+收盘清零重算）」·「10/30日及同向次数严重异常波动（重点监控）」</small></span>
+        <button type="button" class="mkt-idx-btn" id="anomRulesToggleBtn">📖 展开沪深北三级异动官方规则详解</button>
+      </div>
+      <div id="anomalySummaryBar" style="margin-bottom:10px;"></div>
+      <div id="anomRulesMatrixWrap" class="hidden" style="margin-bottom:12px;padding:11px 13px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
+        <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">📐 沪深北证券交易所「三级异动监管」官方判定标准与偏离值计算公式</div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;line-height:1.55;">
+          • <strong>区间累计涨跌幅偏离值法定公式</strong>：<code>累计偏离值 = (个股期末收盘价 ÷ 期初前收盘价 - 1)×100% - (对应基准指数期末点数 ÷ 期初前点数 - 1)×100%</code>（期间除权除息按前复权调整）。<br/>
+          • <strong>关键周期重置规则</strong>：① <strong>单日龙虎榜</strong>仅披露当日席位，<strong>不发异动公告、不重置3日周期、不计入严重异动同向次数</strong>；② <strong>3日普通异常波动</strong>无论因正向涨幅、负向跌幅还是主板30倍换手触发，公告后<strong>下一交易日起均以触发日收盘价重新起算3日周期</strong>（已计入上一轮异动的交易日不再重复累计）；③ <strong>严重异常波动</strong>要求连续10日内<strong>同方向</strong>（同为正向或同为负向）累计达4次(主板)/3次(双创)，或10日/30日偏离达标，触发后进入10个交易日重点监控期（限制单分钟大额/高频申报速率，多次触发存停牌核查风险）。
+        </div>
+        <div class="table-wrap">
+          <table style="font-size:11.5px;">
+            <thead>
+              <tr>
+                <th>市场板块</th>
+                <th>法定对应基准指数</th>
+                <th>第一级：单日龙虎榜公开项<br/><span style="font-weight:400;font-size:10.5px;">（仅披露席位 · 不计入严重异动次数）</span></th>
+                <th>第二级：3日普通异常波动<br/><span style="font-weight:400;font-size:10.5px;">（发异动公告 + 3日榜 · 触发后周期清零重算）</span></th>
+                <th>第三级：严重异常波动红线<br/><span style="font-weight:400;font-size:10.5px;">（触发10日重点监控 · 限额申报 / 停牌核查）</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style="cursor:default;">
+                <td style="font-weight:700;">沪市主板 (60xxxx)<br/><span style="color:var(--text-muted);font-weight:400;">涨跌幅 ±10%</span></td>
+                <td><strong>上证A股指数</strong><br/><span style="color:var(--text-muted);">sh000002</span></td>
+                <td>日偏离 <strong>±7%</strong>(前5) · 日振幅 <strong>15%</strong>(前5) · 日换手 <strong>20%</strong>(前5)</td>
+                <td>连续1~3日累计偏离 <strong>±20%</strong>（ST为±12%）；或连续3日日均换手≥前5日均值 <strong>30倍</strong> 且3日累换≥<strong>20%</strong></td>
+                <td>① 连续10日内 <strong>4次</strong> 同向异动；<br/>② 连续10日内偏离 <strong>+100%</strong>（或 <strong>-50%</strong>）；<br/>③ 连续30日内偏离 <strong>+200%</strong>（或 <strong>-70%</strong>）</td>
+              </tr>
+              <tr style="cursor:default;">
+                <td style="font-weight:700;">深市主板 (00xxxx)<br/><span style="color:var(--text-muted);font-weight:400;">涨跌幅 ±10%</span></td>
+                <td><strong>深证A股指数</strong><br/><span style="color:var(--text-muted);">sz399107</span></td>
+                <td>日偏离 <strong>±7%</strong>(前5) · 日振幅 <strong>15%</strong>(前5) · 日换手 <strong>20%</strong>(前5)</td>
+                <td>连续1~3日累计偏离 <strong>±20%</strong>（ST为±12%）；或连续3日日均换手≥前5日均值 <strong>30倍</strong> 且3日累换≥<strong>20%</strong></td>
+                <td>① 连续10日内 <strong>4次</strong> 同向异动；<br/>② 连续10日内偏离 <strong>+100%</strong>（或 <strong>-50%</strong>）；<br/>③ 连续30日内偏离 <strong>+200%</strong>（或 <strong>-70%</strong>）</td>
+              </tr>
+              <tr style="cursor:default;">
+                <td style="font-weight:700;">创业板 (300/301)<br/><span style="color:var(--text-muted);font-weight:400;">涨跌幅 ±20%</span></td>
+                <td><strong>创业板综合指数</strong><br/><span style="color:var(--text-muted);">sz399102</span></td>
+                <td>日收盘涨跌幅 <strong>±15%</strong>(前5，看绝对涨幅) · 日振幅 <strong>30%</strong>(前5) · 日换手 <strong>30%</strong>(前5)</td>
+                <td>连续1~3日累计偏离 <strong>±30%</strong>（无涨跌幅限制的新股前5日不纳入）</td>
+                <td>① 连续10日内 <strong>3次</strong> 同向异动；<br/>② 连续10日内偏离 <strong>+100%</strong>（或 <strong>-50%</strong>）；<br/>③ 连续30日内偏离 <strong>+200%</strong>（或 <strong>-70%</strong>）</td>
+              </tr>
+              <tr style="cursor:default;">
+                <td style="font-weight:700;">科创板 (688/689)<br/><span style="color:var(--text-muted);font-weight:400;">涨跌幅 ±20%</span></td>
+                <td><strong>科创50成份指数</strong><br/><span style="color:var(--text-muted);">sh000688</span></td>
+                <td>日收盘涨跌幅 <strong>±15%</strong>(前5，看绝对涨幅) · 日振幅 <strong>30%</strong>(前5) · 日换手 <strong>30%</strong>(前5)</td>
+                <td>连续1~3日累计偏离 <strong>±30%</strong>（无涨跌幅限制的新股前5日不纳入）</td>
+                <td>① 连续10日内 <strong>3次</strong> 同向异动；<br/>② 连续10日内偏离 <strong>+100%</strong>（或 <strong>-50%</strong>）；<br/>③ 连续30日内偏离 <strong>+200%</strong>（或 <strong>-70%</strong>）</td>
+              </tr>
+              <tr style="cursor:default;">
+                <td style="font-weight:700;">北交所 (8/4/92)<br/><span style="color:var(--text-muted);font-weight:400;">涨跌幅 ±30%</span></td>
+                <td><strong>北证50成份指数</strong><br/><span style="color:var(--text-muted);">bj899050</span></td>
+                <td>当日涨跌幅 <strong>±20%</strong>(前5) · 当日振幅 <strong>30%</strong>(前5) · 当日换手 <strong>20%</strong>(前5)</td>
+                <td>最近1~3个有成交交易日累计偏离 <strong>±40%</strong></td>
+                <td>现行规则设重点监控机制，暂未设 100%/200% 定量严重异常波动条款</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="theme-grid grid-2-cards" id="anomalyRadarGrid"></div>
+    </div>
+
     <div class="panel">
       <div class="filter-bar">
-        <input type="text" id="searchInput" placeholder="搜索代码 / 名称 / 概念 / 行业 / 涨停过程..." />
+        <input type="text" id="searchInput" placeholder="搜索代码 / 名称 / 概念 / 行业 / 异动条款 / 涨停过程..." />
         <select id="themeFilter"><option value="">全部题材主线</option></select>
         <select id="industryFilter"><option value="">全部行业</option></select>
         <select id="patternFilter"><option value="">全部封板形态</option></select>
@@ -1470,12 +1532,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <option value="shouban">仅首板 (1板)</option>
         </select>
         <select id="anomalyFilter">
-          <option value="">全部控异动状态</option>
-          <option value="alert_all">仅控异动警戒区（预警及以上）</option>
-          <option value="已触严重异动">已触严重异动</option>
-          <option value="强控异动区">强控异动区</option>
-          <option value="控异动预警">控异动预警</option>
-          <option value="普通异动区">普通异动区</option>
+          <option value="">全部异动与控异动状态</option>
+          <option value="any_triggered_today">🔥 今日已触发任一异动（3日异动 + 单日上榜）</option>
+          <option value="triggered_3d_today">📢 今日新触发 3 日普通异动（发异动公告）</option>
+          <option value="triggered_1d_lhb">📋 今日触发单日龙虎榜公开异动</option>
+          <option value="alert_all">🚦 严重异动 + 强控压线 + 高位控异动预警</option>
+          <option value="已触严重异动">🚨 已触严重异动（10日重点监控期）</option>
+          <option value="强控异动区">🛑 强控异动区（明日涨停必触严重异动）</option>
+          <option value="控异动预警">⚠️ 控异动预警（约 1~3 板内触严重异动）</option>
+          <option value="普通异动区">普通异动区（近10日有3日异动记录）</option>
+          <option value="next_3d">⚡ 明日若涨停预计触发 3 日普通异动</option>
           <option value="安全区间">安全区间</option>
         </select>
         <select id="maAlignFilter">
@@ -1502,6 +1568,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <tr>
               <th class="center">股票</th>
               <th class="center sortable" data-key="consecutive_boards">连板 / 统计 ↕</th>
+              <th class="center sortable" data-key="dev_10d_pct">异动状态 / 偏离与余量 ↕</th>
               <th>主归属题材 / 行业</th>
               <th class="center">封板形态</th>
               <th class="center">1分钟分时</th>
@@ -3185,10 +3252,61 @@ function anomalyPill(stage) {
 
 function anomalyMicroBadge(s) {
   const st = s.anomaly_control_stage || "";
-  if (st === "已触严重异动") return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">严重异动</span>`;
-  if (st === "强控异动区") return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">强控异动</span>`;
-  if (st === "控异动预警") return ` <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">控异动</span>`;
+  if (st === "已触严重异动") {
+    const lbl = s.severe_direction === "down" ? "严重异动(超跌监控)" : "严重异动";
+    return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">${lbl}</span>`;
+  }
+  if (st === "强控异动区") return ` <span class="pill pill-up" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">强控压线</span>`;
+  if (st === "控异动预警") return ` <span class="pill pill-amber" style="font-size:10px;padding:1px 5px;" title="${esc(s.anomaly_control_note||'')}">控异动预警</span>`;
+  if (s.triggered_3d_today) return ` <span class="pill pill-blue" style="font-size:10px;padding:1px 5px;" title="${esc(s.trigger_3d_clause||s.anomaly_control_note||'')}">📢触3日异动</span>`;
   return "";
+}
+
+function filterZtByAnomaly(val) {
+  const sel = document.getElementById("anomalyFilter");
+  const inp = document.getElementById("searchInput");
+  if (sel) sel.value = val;
+  if (inp) inp.value = "";
+  renderZtTable();
+  const tbl = document.getElementById("ztTable");
+  if (tbl) tbl.closest(".panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function formatZtAnomalyCell(s) {
+  const st = s.anomaly_control_stage || "安全区间";
+  const lim = Number(s.normal_anomaly_10d_limit || 0);
+  const cnt = Number(s.normal_anomaly_10d_count || 0);
+  const cntStr = lim > 0 ? `${cnt}/${lim}次` : `${cnt}次`;
+  const pills = [];
+  if (st === "已触严重异动") {
+    pills.push(s.severe_direction === "down"
+      ? `<span class="pill pill-amber" title="${esc(s.anomaly_control_note||'')}">📉负向严重异动监控</span>`
+      : `<span class="pill pill-up" title="${esc(s.anomaly_control_note||'')}">🚨已触严重异动</span>`);
+  } else if (st === "强控异动区") {
+    const cap = (s.next_day_safe_gain_pct !== null && s.next_day_safe_gain_pct !== undefined)
+      ? `≤${fmtPct(s.next_day_safe_gain_pct)}`
+      : "压异动";
+    pills.push(`<span class="pill pill-up" title="${esc(s.anomaly_control_note||'')}">🛑明日压线${cap}</span>`);
+  } else if (st === "控异动预警") {
+    const bd = s.est_boards_to_severe ? `·约剩${Number(s.est_boards_to_severe).toFixed(1)}板` : "";
+    pills.push(`<span class="pill pill-amber" title="${esc(s.anomaly_control_note||'')}">⚠️控异动预警${bd}</span>`);
+  }
+  if (s.triggered_3d_today) {
+    pills.push(`<span class="pill pill-blue" style="font-size:10px;padding:1px 5px;" title="${esc(s.trigger_3d_clause||'')}">📢今触3日异动</span>`);
+  } else if (s.triggered_1d_lhb_today && (s.lhb_1d_clauses || []).length) {
+    pills.push(`<span class="pill pill-gray" style="font-size:10px;padding:1px 5px;" title="单日龙虎榜公开项(不计入严重异动次数)：${esc((s.lhb_1d_clauses||[]).join('、'))}">📋${esc(s.lhb_1d_clauses[0])}</span>`);
+  } else if (!pills.length) {
+    if (cnt >= 1) {
+      pills.push(`<span class="pill pill-blue" style="font-size:10px;padding:1px 5px;">近10日${cntStr}</span>`);
+    } else {
+      pills.push(`<span style="font-size:11px;color:var(--text-muted);">安全区间</span>`);
+    }
+  }
+  const d3 = Number(s.dev_3d_pct || 0);
+  const d10 = Number(s.dev_10d_pct || 0);
+  const sub = `${s.dev_3d_days || 3}日${fmtPct(d3)} · 10日${fmtPct(d10)}${cnt > 0 ? `(${cntStr})` : ""}`;
+  return `<div style="display:flex;gap:3px;justify-content:center;flex-wrap:wrap;">${pills.join("")}</div>
+    <div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;white-space:nowrap;" title="对应基准指数：${esc(s.anomaly_benchmark||'-')}">${esc(sub)}</div>`;
 }
 
 function maAlignPill(stage) {
@@ -3241,8 +3359,12 @@ function renderZtTable() {
     if (pf && s.seal_pattern !== pf) return false;
     if (bf === "lianban" && s.consecutive_boards < 2) return false;
     if (bf === "shouban" && s.consecutive_boards >= 2) return false;
+    if (af === "any_triggered_today" && !(s.triggered_3d_today || s.triggered_1d_lhb_today || s.triggered_severe_today)) return false;
+    if (af === "triggered_3d_today" && !s.triggered_3d_today) return false;
+    if (af === "triggered_1d_lhb" && !s.triggered_1d_lhb_today) return false;
+    if (af === "next_3d" && !s.next_zt_triggers_3d) return false;
     if (af === "alert_all" && !["已触严重异动", "强控异动区", "控异动预警"].includes(s.anomaly_control_stage)) return false;
-    if (af && af !== "alert_all" && s.anomaly_control_stage !== af) return false;
+    if (af && !["any_triggered_today", "triggered_3d_today", "triggered_1d_lhb", "next_3d", "alert_all"].includes(af) && s.anomaly_control_stage !== af) return false;
     if (mf === "all_hits" && (!s.ma_align_stage || s.ma_align_stage === "未粘合")) return false;
     if (mf === "all_4" && !(s.ma_align_stage || "").startsWith("四线")) return false;
     if (mf === "all_3" && !(s.ma_align_stage || "").startsWith("三线")) return false;
@@ -3251,7 +3373,11 @@ function renderZtTable() {
     if (stf === "steady" && s.seal_trend_tag !== "🔒稳固锁板") return false;
     if (stf === "drop" && s.seal_trend_tag !== "⚠️大幅撤单") return false;
     if (q) {
-      const hay = [s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.seal_trend_tag, s.seal_change_note, s.process_summary, s.anomaly_control_stage, s.anomaly_control_note, s.ma_align_stage, s.ma_align_note, ...(s.concepts||[])].join(" ").toLowerCase();
+      const hay = [
+        s.code, s.name, s.primary_theme, s.industry, s.seal_pattern, s.seal_trend_tag, s.seal_change_note,
+        s.process_summary, s.anomaly_control_stage, s.anomaly_control_note, s.trigger_3d_clause,
+        ...(s.lhb_1d_clauses || []), s.tightest_severe_rule, s.ma_align_stage, s.ma_align_note, ...(s.concepts||[]),
+      ].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -3274,6 +3400,7 @@ function renderZtTable() {
         <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}">${esc(s.zt_stats_label)}</span>
         <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">+${s.pct_chg.toFixed(2)}%</div>
       </td>
+      <td class="center">${formatZtAnomalyCell(s)}</td>
       <td>
         <div style="font-weight:600;">${esc(s.primary_theme)}</div>
         <div style="font-size:11px;color:var(--text-muted);">${esc(s.industry)}${s.fuyao_zt_reason ? ' · <span style="color:var(--blue);font-weight:600;">同花顺:' + esc(s.fuyao_zt_reason) + '</span>' : ''}</div>
@@ -3337,72 +3464,237 @@ function tierPill(t) {
   return `<span class="pill pill-gray">${esc(t || '普通观察')}</span>`;
 }
 
+(function bindAnomRulesToggle() {
+  const btn = document.getElementById("anomRulesToggleBtn");
+  const wrap = document.getElementById("anomRulesMatrixWrap");
+  if (!btn || !wrap) return;
+  btn.addEventListener("click", () => {
+    const hidden = wrap.classList.toggle("hidden");
+    btn.textContent = hidden ? "📖 展开沪深北三级异动官方规则详解" : "🔼 收起三级异动官方规则详解";
+  });
+})();
+
 function renderAnomalyRadar() {
   const grid = document.getElementById("anomalyRadarGrid");
+  const sumBar = document.getElementById("anomalySummaryBar");
   if (!grid) return;
   const ztPool = REPORT_DATA.zt_stocks.filter(s => matchGlobalStock(s.code, s.name));
   if (GLOBAL_Q.active && !ztPool.length) {
-    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12px;color:var(--text-muted);">当前检索股票不在当日涨停股池中，暂无涨停控异动记录。</div></div>`;
+    if (sumBar) sumBar.innerHTML = "";
+    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12px;color:var(--text-muted);">当前检索股票不在当日涨停股池中，暂无涨停异动与控异动记录。</div></div>`;
     return;
   }
-  const groups = GLOBAL_Q.active
-    ? [
-        ["已触严重异动", "已触发10日+100%/30日+200%/10日同向异动次数红线，处于10日重点监控期"],
-        ["强控异动区", "明日继续涨停将直接触发严重异动，主力大概率需要精准压收盘涨幅控异动"],
-        ["控异动预警", "10日/30日偏离已进入深水区或近10日已累计多次普通异动，2日内有触红线压力"],
-        ["普通异动区", "处于3日普通异动区间，距离严重异动仍有安全空间"],
-        ["安全区间", "偏离值处于安全区间，无异动压制风险"],
-      ]
-    : [
-        ["已触严重异动", "已触发10日+100%/30日+200%/10日同向异动次数红线，处于10日重点监控期（防停牌核查）"],
-        ["强控异动区", "明日继续涨停将直接触发严重异动，主力大概率需要精准压收盘涨幅控异动"],
-        ["控异动预警", "10日/30日偏离已进入深水区或近10日已累计多次普通异动，2日内有触红线压力"],
-      ];
-  const anyHit = GLOBAL_Q.active || ztPool.some(s => ["已触严重异动", "强控异动区", "控异动预警"].includes(s.anomaly_control_stage));
-  if (!anyHit) {
-    const normList = ztPool.filter(s => s.anomaly_control_stage === "普通异动区");
-    const normChips = normList.slice(0, 10).map(s => renderStockItem({
-      name: s.name,
-      badgesHtml: boardPermMicroBadge(s.board_type),
-      metricHtml: `<span class="c-up">3日${fmtPct(s.dev_3d_pct)}</span>`,
-      sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
-      subText: `${s.zt_stats_label} · 异动${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次`,
-      clickAttr: `onclick="openStockModal('${s.code}')"`,
-    })).join("");
-    grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;">
-      <div class="theme-head"><div class="theme-name"><span class="pill pill-blue">全市场控异动状态温和</span></div><span class="pill pill-gray">普通异动区 ${normList.length} 只</span></div>
-      <div style="font-size:12px;color:var(--text-muted);margin-bottom:${normList.length ? '8px' : '0'};">当日涨停股均未触及严重异动或强控异动阈值（10日+100% / 30日+200% / 10日同向4次或3次）。${normList.length ? '以下为进入普通3日异动区标的：' : ''}</div>
-      ${normChips ? `<div class="stock-grid">${normChips}</div>` : ''}
-    </div>`;
-    return;
-  }
-  grid.innerHTML = groups.map(([stage, desc]) => {
-    const items = ztPool
-      .filter(s => s.anomaly_control_stage === stage)
-      .sort((a, b) => (b.dev_10d_pct - a.dev_10d_pct) || (b.dev_30d_pct - a.dev_30d_pct));
-    if (GLOBAL_Q.active && !items.length) return "";
-    const chips = items.map(s => {
-      const capStr = (s.next_day_safe_gain_pct !== null && s.next_day_safe_gain_pct !== undefined)
-        ? `明日安全≤${fmtPct(s.next_day_safe_gain_pct)}`
-        : `10日${fmtPct(s.dev_10d_pct)}`;
-      return renderStockItem({
-        name: s.name,
-        badgesHtml: `${boardPermMicroBadge(s.board_type)}<span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(s.zt_stats_label)}</span>`,
-        metricHtml: `<span class="pill ${stage === '控异动预警' ? 'pill-amber' : 'pill-up'}">${esc(capStr)}</span>`,
-        sectorHtml: sectorMicroTag(s.industry, s.primary_theme),
-        subText: `10日${fmtPct(s.dev_10d_pct)} / 30日${fmtPct(s.dev_30d_pct)} · ${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次`,
-        clickAttr: `onclick="openStockModal('${s.code}')"`,
-        title: s.anomaly_control_note || "",
-      });
-    }).join("");
-    return `<div class="theme-card">
-      <div class="theme-head">
-        <div class="theme-name">${anomalyPill(stage)} <span class="pill pill-gray">${items.length}只</span></div>
+
+  const severeList = ztPool
+    .filter(s => s.anomaly_control_stage === "已触严重异动")
+    .sort((a, b) => (a.severe_direction === "down" ? 1 : 0) - (b.severe_direction === "down" ? 1 : 0) || (b.dev_10d_pct - a.dev_10d_pct));
+  const hardCtrlList = ztPool
+    .filter(s => s.anomaly_control_stage === "强控异动区")
+    .sort((a, b) => (Number(a.next_day_safe_gain_pct ?? 99) - Number(b.next_day_safe_gain_pct ?? 99)) || (b.dev_10d_pct - a.dev_10d_pct));
+  const warnCtrlList = ztPool
+    .filter(s => s.anomaly_control_stage === "控异动预警")
+    .sort((a, b) => (Number(a.est_boards_to_severe ?? 99) - Number(b.est_boards_to_severe ?? 99)) || (b.dev_10d_pct - a.dev_10d_pct));
+  const trig3dTodayList = ztPool
+    .filter(s => Boolean(s.triggered_3d_today))
+    .sort((a, b) => (b.consecutive_boards - a.consecutive_boards) || (b.dev_3d_pct - a.dev_3d_pct));
+  const trig1dLhbList = ztPool
+    .filter(s => Boolean(s.triggered_1d_lhb_today))
+    .sort((a, b) => (b.consecutive_boards - a.consecutive_boards) || (b.pct_chg - a.pct_chg));
+  const priorOrNear3dList = ztPool
+    .filter(s => !s.triggered_3d_today && ((Number(s.normal_anomaly_10d_count || 0) >= 1) || (Number(s.dev_3d_pct || 0) >= 18.0)))
+    .sort((a, b) => (b.normal_anomaly_10d_count - a.normal_anomaly_10d_count) || (b.dev_3d_pct - a.dev_3d_pct));
+  const next3dCount = ztPool.filter(s => Boolean(s.next_zt_triggers_3d)).length;
+
+  if (sumBar) {
+    sumBar.innerHTML = `
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <span style="font-size:11.5px;color:var(--text-muted);font-weight:600;">点击联动筛选下表：</span>
+        <span class="pill pill-up" style="cursor:pointer;" onclick="filterZtByAnomaly('已触严重异动')">🚨 已触严重异动/监控期 ${severeList.length} 只</span>
+        <span class="pill pill-up" style="cursor:pointer;" onclick="filterZtByAnomaly('强控异动区')">🛑 明日强控压异动 ${hardCtrlList.length} 只</span>
+        <span class="pill pill-amber" style="cursor:pointer;" onclick="filterZtByAnomaly('控异动预警')">⚠️ 高位控异动预警(≤3板) ${warnCtrlList.length} 只</span>
+        <span class="pill pill-blue" style="cursor:pointer;" onclick="filterZtByAnomaly('triggered_3d_today')">📢 今日触发3日普通异动 ${trig3dTodayList.length} 只</span>
+        <span class="pill pill-gray" style="cursor:pointer;" onclick="filterZtByAnomaly('triggered_1d_lhb')">📋 今日单日龙虎榜公开项 ${trig1dLhbList.length} 只</span>
+        <span class="pill pill-purple" style="cursor:pointer;" onclick="filterZtByAnomaly('next_3d')">⚡ 明日涨停预计触3日异动 ${next3dCount} 只</span>
+        <button type="button" class="card-action-btn" onclick="filterZtByAnomaly('')">显示全部 (${ztPool.length})</button>
       </div>
-      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">${esc(desc)}</div>
-      <div class="stock-list">${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日无此类标的</span>'}</div>
+    `;
+  }
+
+  // Card 1: 已触严重异动监控期 + 明日强控压异动临界
+  const c1Items = [...hardCtrlList, ...severeList];
+  const c1Html = c1Items.map(s => {
+    const isHard = s.anomaly_control_stage === "强控异动区";
+    const isDownSev = !isHard && s.severe_direction === "down";
+    const tagPill = isHard
+      ? `<span class="pill pill-up">🛑明日压线 ≤${fmtPct(s.next_day_safe_gain_pct)}</span>`
+      : (isDownSev
+          ? `<span class="pill pill-amber">📉负向-50%严重异动监控期</span>`
+          : `<span class="pill pill-up">🚨正向严重异动监控期</span>`);
+    const limTxt = s.normal_anomaly_10d_limit > 0 ? `${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次` : `${s.normal_anomaly_10d_count}次`;
+    return `<div class="stock-item" onclick="openStockModal('${s.code}')">
+      <div class="si-row">
+        <div class="si-left">
+          <span class="si-name">${esc(s.name)}</span>
+          <span style="font-size:11px;color:var(--text-muted);">${esc(s.code)}</span>
+          ${boardPermMicroBadge(s.board_type)}
+          <span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(s.zt_stats_label)}</span>
+        </div>
+        <div class="si-metric">${tagPill}</div>
+      </div>
+      <div class="si-row">
+        <div class="si-sector">${sectorMicroTag(s.industry, s.primary_theme)}</div>
+        <div class="si-sub">基准:${esc(s.anomaly_benchmark)} · 10日${fmtPct(s.dev_10d_pct)} / 30日${fmtPct(s.dev_30d_pct)} · 正向${limTxt}</div>
+      </div>
+      <div class="ci-dual-note">${esc(s.anomaly_control_note || "")}</div>
     </div>`;
-  }).filter(Boolean).join("");
+  }).join("");
+
+  // Card 2: 高位控异动预警（预计 1.1~3.0 板内触及严重异动红线）
+  const c2Html = warnCtrlList.map(s => {
+    const bdTxt = s.est_boards_to_severe
+      ? `约剩 ${Number(s.est_boards_to_severe).toFixed(1)} 板触【${s.tightest_severe_rule || '严重异动'}】`
+      : `逼近【${s.tightest_severe_rule || '严重异动'}】`;
+    const limTxt = s.normal_anomaly_10d_limit > 0 ? `${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次` : `${s.normal_anomaly_10d_count}次`;
+    const posHist = (s.recent_normal_triggers || []).filter(r => r.direction === "up").map(r => `${r.date.slice(5)}(${fmtPct(r.dev_pct)})`).join("、");
+    return `<div class="stock-item" onclick="openStockModal('${s.code}')">
+      <div class="si-row">
+        <div class="si-left">
+          <span class="si-name">${esc(s.name)}</span>
+          <span style="font-size:11px;color:var(--text-muted);">${esc(s.code)}</span>
+          ${boardPermMicroBadge(s.board_type)}
+          <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}" style="font-size:10px;padding:1px 5px;">${esc(s.zt_stats_label)}</span>
+          ${s.triggered_3d_today ? '<span class="pill pill-blue" style="font-size:10px;padding:1px 5px;">📢今触3日异动</span>' : ''}
+        </div>
+        <div class="si-metric"><span class="pill pill-amber">${esc(bdTxt)}</span></div>
+      </div>
+      <div class="si-row">
+        <div class="si-sector">${sectorMicroTag(s.industry, s.primary_theme)}</div>
+        <div class="si-sub">10日<strong>${fmtPct(s.dev_10d_pct)}</strong> · 30日${fmtPct(s.dev_30d_pct)} · 10日同正向<strong>${limTxt}</strong></div>
+      </div>
+      <div class="ci-dual-note">明日若涨停尚不触严重异动；${posHist ? `近10日已触发正向3日异动日：<strong>${esc(posHist)}</strong>` : `累计偏离已进入高位预警区（基准:${esc(s.anomaly_benchmark)}）`}</div>
+    </div>`;
+  }).join("");
+
+  // Card 3: 今日正式触发「3日普通异常波动」全清单（发异动公告 + 3日龙虎榜 · 今日重置周期）
+  const c3Html = trig3dTodayList.map(s => {
+    const limTxt = s.normal_anomaly_10d_limit > 0 ? `10日第 ${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit} 次` : `10日第 ${s.normal_anomaly_10d_count} 次`;
+    const onLhb3d = (s.lhb_reasons || []).some(r => r.includes("连续三") || r.includes("连续3"));
+    return `<div class="stock-item" onclick="openStockModal('${s.code}')">
+      <div class="si-row">
+        <div class="si-left">
+          <span class="si-name">${esc(s.name)}</span>
+          <span style="font-size:11px;color:var(--text-muted);">${esc(s.code)}</span>
+          ${boardPermMicroBadge(s.board_type)}
+          <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}" style="font-size:10px;padding:1px 5px;">${esc(s.zt_stats_label)}</span>
+          ${onLhb3d ? '<span class="pill pill-blue" style="font-size:10px;padding:1px 5px;">✅3日龙虎榜已披露</span>' : ''}
+        </div>
+        <div class="si-metric"><span class="pill pill-blue">${s.dev_3d_days || 3}日偏离 ${fmtPct(s.dev_3d_pct)}</span></div>
+      </div>
+      <div class="si-row">
+        <div class="si-sector">${sectorMicroTag(s.industry, s.primary_theme)} <span class="pill pill-gray" style="font-size:10px;padding:1px 5px;">${esc(limTxt)}</span></div>
+        <div class="si-sub">10日${fmtPct(s.dev_10d_pct)}${s.est_boards_to_severe ? ` · 距严重异动约${Number(s.est_boards_to_severe).toFixed(1)}板` : ""}</div>
+      </div>
+      <div class="ci-dual-note">📢 <strong>触发条款：</strong>${esc(s.trigger_3d_clause || `连续3日涨幅偏离${fmtPct(s.dev_3d_pct)}`)}（今日收盘后3日周期清零重新起算）</div>
+    </div>`;
+  }).join("");
+  const c3Expand = trig3dTodayList.length > 6
+    ? `<button type="button" class="card-action-btn" onclick="toggleMaCardExpand('anomCard3List', this)">展开全部 ${trig3dTodayList.length} 只</button>`
+    : "";
+
+  // Card 4: 今日触发「单日龙虎榜公开异动」& 前期异动未清零/逼近3日阈值清单
+  const c4CombinedMap = new Map();
+  priorOrNear3dList.forEach(s => c4CombinedMap.set(s.code, { s, kind: "near3d" }));
+  trig1dLhbList.forEach(s => {
+    if (c4CombinedMap.has(s.code)) c4CombinedMap.get(s.code).also1d = true;
+    else if (!s.triggered_3d_today) c4CombinedMap.set(s.code, { s, kind: "lhb1d", also1d: true });
+  });
+  // Also include stocks that triggered BOTH 3d and 1d LHB today at the end with dual tag so 0 single-day LHB items are missed
+  trig1dLhbList.forEach(s => {
+    if (s.triggered_3d_today && !c4CombinedMap.has(s.code)) {
+      c4CombinedMap.set(s.code, { s, kind: "both1d3d", also1d: true });
+    }
+  });
+  const c4Entries = Array.from(c4CombinedMap.values());
+  const c4Html = c4Entries.map(({ s, kind }) => {
+    const c1dPills = (s.lhb_1d_clauses || []).map(c =>
+      `<span class="pill pill-amber" style="font-size:10px;padding:1px 5px;">📋${esc(c)}</span>`
+    ).join(" ");
+    const limTxt = s.normal_anomaly_10d_limit > 0 ? `${s.normal_anomaly_10d_count}/${s.normal_anomaly_10d_limit}次` : `${s.normal_anomaly_10d_count}次`;
+    let detailLine = "";
+    if (kind === "near3d") {
+      const posHist = (s.recent_normal_triggers || []).filter(r => r.direction === "up").map(r => `${r.date.slice(5)}(${fmtPct(r.dev_pct)})`).join("、");
+      const nxtTxt = s.next_zt_triggers_3d ? `明日若涨停预计累计偏离 <strong>${fmtPct(s.next_zt_dev_3d_pct)}</strong> 将触发新一轮3日普通异动` : "";
+      detailLine = [posHist ? `前期已触3日异动(${posHist}，累计${limTxt})` : `当前${s.dev_3d_days || 3}日累计偏离 ${fmtPct(s.dev_3d_pct)} 逼近3日阈值`, nxtTxt].filter(Boolean).join("；");
+    } else if (kind === "both1d3d") {
+      detailLine = `今日同时触发【3日普通异动】与单日龙虎榜条款（${(s.lhb_1d_clauses || []).join("、")}）`;
+    } else {
+      detailLine = `今日触发单日龙虎榜公开披露条款（不发异动公告、不计入10日严重异动同向次数）${s.next_zt_triggers_3d ? `；明日若连板预计3日偏离达${fmtPct(s.next_zt_dev_3d_pct)}将触发3日普通异动` : ""}`;
+    }
+    return `<div class="stock-item" onclick="openStockModal('${s.code}')">
+      <div class="si-row">
+        <div class="si-left">
+          <span class="si-name">${esc(s.name)}</span>
+          <span style="font-size:11px;color:var(--text-muted);">${esc(s.code)}</span>
+          ${boardPermMicroBadge(s.board_type)}
+          <span class="pill ${s.consecutive_boards >= 2 ? 'pill-up' : 'pill-gray'}" style="font-size:10px;padding:1px 5px;">${esc(s.zt_stats_label)}</span>
+          ${c1dPills}
+        </div>
+        <div class="si-metric"><span style="font-size:12px;" class="${s.dev_3d_pct >= 18 ? 'c-up' : 'c-blue'}">${s.dev_3d_days || 3}日 ${fmtPct(s.dev_3d_pct)}</span></div>
+      </div>
+      <div class="si-row">
+        <div class="si-sector">${sectorMicroTag(s.industry, s.primary_theme)}</div>
+        <div class="si-sub">10日${fmtPct(s.dev_10d_pct)}${s.normal_anomaly_10d_count > 0 ? ` · 近10日${limTxt}` : ""}</div>
+      </div>
+      <div class="ci-dual-note">${detailLine}</div>
+    </div>`;
+  }).join("");
+  const c4Expand = c4Entries.length > 6
+    ? `<button type="button" class="card-action-btn" onclick="toggleMaCardExpand('anomCard4List', this)">展开全部 ${c4Entries.length} 只</button>`
+    : "";
+
+  grid.innerHTML = `
+    <div class="theme-card">
+      <div class="theme-head">
+        <div class="theme-name"><span class="pill pill-up">🚨 已触严重异动监控 &amp; 🛑 明日强控压线</span> <span class="pill pill-gray">${c1Items.length} 只</span></div>
+        ${c1Items.length ? `<button type="button" class="card-action-btn" onclick="filterZtByAnomaly('${hardCtrlList.length ? '强控异动区' : '已触严重异动'}')">下表筛选</button>` : ""}
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">已触及 10日+100%(-50%) / 30日+200%(-70%) / 10日同向4次(双创3次)进入重点监控期，或明日继续涨停将直接触发严重异动需精准控收盘涨幅</div>
+      <div class="stock-list">${c1Html || '<span style="font-size:11.5px;color:var(--text-muted);">当日涨停池无已触严重异动或明日单日必触严重异动标的</span>'}</div>
+    </div>
+
+    <div class="theme-card">
+      <div class="theme-head">
+        <div class="theme-name"><span class="pill pill-amber">⚠️ 高位控异动预警（预计 1~3 板内触严重异动）</span> <span class="pill pill-gray">${warnCtrlList.length} 只</span></div>
+        ${warnCtrlList.length ? `<button type="button" class="card-action-btn" onclick="filterZtByAnomaly('控异动预警')">下表筛选</button>` : ""}
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">明日单板尚不触严重异动，但 10日偏离 ≥60% / 30日 ≥140% / 近10日已累计 ≥2 次同正向异动，后续 1~3 连板将面临压异动大考</div>
+      <div class="stock-list">${c2Html || '<span style="font-size:11.5px;color:var(--text-muted);">当日暂无 1~3 板内逼近严重异动红线的预警标的</span>'}</div>
+    </div>
+
+    <div class="theme-card">
+      <div class="theme-head">
+        <div class="theme-name"><span class="pill pill-blue">📢 今日正式触发「3日普通异常波动」清单</span> <span class="pill pill-gray">${trig3dTodayList.length} 只</span></div>
+        <div style="display:flex;gap:5px;align-items:center;">
+          ${c3Expand}
+          ${trig3dTodayList.length ? `<button type="button" class="card-action-btn" onclick="filterZtByAnomaly('triggered_3d_today')">下表筛选</button>` : ""}
+        </div>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">今日收盘累计偏离已达主板 ±20%（或30倍换手）/ 双创 ±30% / 北交 ±40%：须发《股票交易异常波动公告》+ 披露3日龙虎榜，今日收盘后3日周期清零重算</div>
+      <div id="anomCard3List" class="stock-list${trig3dTodayList.length > 6 ? ' scrollable' : ''}">${c3Html || '<span style="font-size:11.5px;color:var(--text-muted);">当日无触发 3 日普通异常波动的涨停股</span>'}</div>
+    </div>
+
+    <div class="theme-card">
+      <div class="theme-head">
+        <div class="theme-name"><span class="pill pill-purple">📋 今日单日龙虎榜异动 &amp; 前期异动滚算清单</span> <span class="pill pill-gray">${c4Entries.length} 只</span></div>
+        <div style="display:flex;gap:5px;align-items:center;">
+          ${c4Expand}
+          ${trig1dLhbList.length ? `<button type="button" class="card-action-btn" onclick="filterZtByAnomaly('triggered_1d_lhb')">下表看单日榜</button>` : ""}
+        </div>
+      </div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">列举今日触发单日龙虎榜公开项（日偏离≥7% / 双创日涨幅≥15% / 振幅≥15%·30% / 换手≥20%·30%，不计入严重异动次数）及近10日已有异动记录或紧贴3日阈值标的</div>
+      <div id="anomCard4List" class="stock-list${c4Entries.length > 6 ? ' scrollable' : ''}">${c4Html || '<span style="font-size:11.5px;color:var(--text-muted);">当日暂无单日龙虎榜公开异动标的</span>'}</div>
+    </div>
+  `;
 }
 
 function boardPermMicroBadge(bt) {
@@ -6134,14 +6426,20 @@ function fillTechFinSection(s) {
   const anomBox = document.getElementById("mAnomalyBox");
   if (s.anomaly_control_stage) {
     anomBox.classList.remove("hidden");
-    const isRed = s.anomaly_control_stage === "已触严重异动" || s.anomaly_control_stage === "强控异动区";
-    const isAmb = s.anomaly_control_stage === "控异动预警";
+    const isDownSev = s.anomaly_control_stage === "已触严重异动" && s.severe_direction === "down";
+    const isRed = (s.anomaly_control_stage === "已触严重异动" && !isDownSev) || s.anomaly_control_stage === "强控异动区";
+    const isAmb = s.anomaly_control_stage === "控异动预警" || isDownSev;
     anomBox.style.background = isRed ? "var(--up-soft)" : (isAmb ? "var(--amber-soft)" : "var(--blue-soft)");
     anomBox.style.borderLeftColor = isRed ? "var(--up)" : (isAmb ? "var(--amber)" : "var(--blue)");
     const capHtml = (s.next_day_safe_gain_pct !== null && s.next_day_safe_gain_pct !== undefined)
-      ? ` ｜ <strong>明日压异动涨幅上限：${fmtPct(s.next_day_safe_gain_pct)}</strong>${s.next_day_zt_triggers_severe ? '（明日若再涨停将触发严重异动）' : ''}`
-      : "";
-    anomBox.innerHTML = `<strong>🚦 控异动阶段：${esc(s.anomaly_control_stage)}</strong>${capHtml}<div style="margin-top:3px;font-size:12px;">${esc(s.anomaly_control_note || '')}</div>`;
+      ? ` ｜ <strong>明日压异动收盘上限：${fmtPct(s.next_day_safe_gain_pct)}</strong>（明日若再涨停必触严重异动）`
+      : (s.est_boards_to_severe && s.anomaly_control_stage !== "已触严重异动"
+          ? ` ｜ <strong>距【${esc(s.tightest_severe_rule || '严重异动')}】预计剩余约 ${Number(s.est_boards_to_severe).toFixed(1)} 板</strong>`
+          : "");
+    const trigClauses = [];
+    if (s.triggered_3d_today && s.trigger_3d_clause) trigClauses.push(`📢 今日3日异动：${s.trigger_3d_clause}`);
+    if (s.triggered_1d_lhb_today && (s.lhb_1d_clauses || []).length) trigClauses.push(`📋 单日龙虎榜公开项：${s.lhb_1d_clauses.join("、")}`);
+    anomBox.innerHTML = `<strong>🚦 异动与控异动状态：${esc(s.anomaly_control_stage)}${isDownSev ? '（前期暴跌负向触发监控）' : ''}</strong>${capHtml}<div style="margin-top:3px;font-size:12px;">${esc(s.anomaly_control_note || '')}</div>${trigClauses.length ? `<div style="margin-top:3px;font-size:11.5px;color:var(--blue);">${esc(trigClauses.join(" ｜ "))}</div>` : ''}`;
   } else {
     anomBox.classList.add("hidden");
   }
@@ -6161,9 +6459,13 @@ function fillTechFinSection(s) {
   const fmtOpt = (v, suf="%") => (v === null || v === undefined) ? "-" : (Number(v) >= 0 && suf==="%" ? "+" : "") + Number(v).toFixed(1) + suf;
   const anomColor = (s.anomaly_control_stage === "已触严重异动" || s.anomaly_control_stage === "强控异动区") ? "c-up" : (s.anomaly_control_stage === "控异动预警" ? "c-amber" : "");
   const maSpTxt = (s.ma3_spread_pct < 500 ? `${Number(s.ma3_spread_pct).toFixed(1)}%` : "-") + " / " + (s.ma4_spread_pct < 500 ? `${Number(s.ma4_spread_pct).toFixed(1)}%` : "-");
+  const headTxt = (s.next_day_safe_gain_pct !== null && s.next_day_safe_gain_pct !== undefined)
+    ? `压线≤${fmtPct(s.next_day_safe_gain_pct)}`
+    : (s.est_boards_to_severe ? `约剩${Number(s.est_boards_to_severe).toFixed(1)}板` : "余量充裕");
+  const limDenom = s.normal_anomaly_10d_limit > 0 ? `/${s.normal_anomaly_10d_limit}` : "";
   const kpis = [
     ["3日 / 10日 / 30日偏离", `${fmtPct(s.dev_3d_pct||0)} / ${fmtPct(s.dev_10d_pct||0)} / ${fmtPct(s.dev_30d_pct||0)}`, anomColor],
-    ["10日普通异动 / 明日上限", `${s.normal_anomaly_10d_count||0}/${s.normal_anomaly_10d_limit||4}次 · ${(s.next_day_safe_gain_pct!==null&&s.next_day_safe_gain_pct!==undefined)?fmtPct(s.next_day_safe_gain_pct):'—'}`, anomColor],
+    ["10日同正向 / 连板余量", `${s.normal_anomaly_10d_count||0}${limDenom}次 · ${headTxt}`, anomColor],
     ["三线 / 四线离散度", `${maSpTxt} · 量比${Number(s.vol_ratio_5d||1).toFixed(1)}x`, (s.ma_align_stage && s.ma_align_stage !== "未粘合") ? "c-up" : ""],
     ["均线 / 突破", `${s.ma_status || '-'} · ${posTxt}`, s.breakout_250d ? "c-up" : (s.ma_status === "空头反抽" ? "c-amber" : "")],
     ["融资净买 / 余额", s.is_margin_target ? `${fmtYuan(s.margin_net_buy)} / ${fmtYuan(s.margin_balance)}` : "非两融", s.margin_net_buy > 0 ? "c-up" : (s.margin_net_buy < 0 ? "c-down" : "")],

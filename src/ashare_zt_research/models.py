@@ -286,14 +286,30 @@ class StockZTDetail:
     drawdown_250d_pct: float = 0.0  # 距250日高点回撤 (%, <=0)
     gain_10d_pct: float = 0.0  # 近10交易日累计涨幅 (%)
     gain_30d_pct: float = 0.0  # 近30交易日累计涨幅 (%)
-    anomaly_warning: bool = False  # 逼近或触及严重异动红线预警
+    anomaly_warning: bool = False  # 逼近或触及正向严重异动红线预警
     anomaly_benchmark: str = ""  # 偏离值基准指数 (上证A股/深证A指/创业板综/科创50/北证50)
-    dev_3d_pct: float = 0.0  # 3日累计偏离值 (%)
-    dev_10d_pct: float = 0.0  # 10日最大累计偏离值 (%)
-    dev_30d_pct: float = 0.0  # 30日最大累计偏离值 (%)
-    normal_anomaly_10d_count: int = 0  # 近10日同向普通异动次数
-    normal_anomaly_10d_limit: int = 4  # 10日次数红线 (主板4次 / 双创3次)
-    next_day_safe_gain_pct: float | None = None  # 明日不触严重异动的最大安全涨幅 (%)
+    dev_3d_pct: float = 0.0  # 当前周期(1~3日)累计偏离值 (%)
+    dev_3d_days: int = 1  # 当前3日周期已累计天数 (1~3)
+    dev_10d_pct: float = 0.0  # 10日最大正向累计偏离值 (%)
+    dev_30d_pct: float = 0.0  # 30日最大正向累计偏离值 (%)
+    min_dev_10d_pct: float = 0.0  # 10日最大负向跌幅偏离值 (%)
+    normal_anomaly_10d_count: int = 0  # 近10日同正向普通异动次数
+    normal_anomaly_10d_limit: int = 4  # 10日次数红线 (主板4次 / 双创3次 / 北交0)
+    neg_anomaly_10d_count: int = 0  # 近10日同负向普通异动次数
+    triggered_3d_today: bool = False  # 今日是否触发3日普通异常波动(发异动公告+重置周期)
+    trigger_3d_clause: str = ""  # 今日3日普通异动触发精确条款
+    triggered_1d_lhb_today: bool = False  # 今日是否触发单日龙虎榜异动(±7%/±15%/振幅/换手)
+    lhb_1d_clauses: list[str] = field(default_factory=list)  # 单日龙虎榜异动触发条款列表
+    triggered_severe_today: bool = False  # 今日是否新触发严重异常波动
+    severe_direction: str = ""  # "up" (正向暴涨严重异动) / "down" (前期暴跌负向严重异动监控期) / ""
+    next_zt_triggers_3d: bool = False  # 明日若涨停是否触发3日普通异动
+    next_zt_dev_3d_pct: float = 0.0  # 明日若涨停预计3日累计偏离值 (%)
+    next_day_safe_3d_gain_pct: float | None = None  # 明日不触3日普通异动的涨幅上限 (%)
+    next_day_safe_gain_pct: float | None = None  # 明日压严重异动收盘涨幅上限 (%，仅明日涨停会触严重异动时有值)
+    severe_headroom_pct: float | None = None  # 距最近严重异动红线的单步涨幅余量 (%)
+    est_boards_to_severe: float | None = None  # 预计距离触发严重异动剩余连板数
+    tightest_severe_rule: str = ""  # 最先逼近的严重异动具体条款
+    recent_normal_triggers: list[dict[str, Any]] = field(default_factory=list)  # 近10日历次普通异动明细
     next_day_zt_triggers_severe: bool = False  # 明日再涨停是否触发严重异动
     anomaly_control_stage: str = "安全区间"  # 已触严重异动 / 强控异动区 / 控异动预警 / 普通异动区 / 安全区间
     anomaly_control_note: str = ""  # 控异动阶段与压盘上限说明

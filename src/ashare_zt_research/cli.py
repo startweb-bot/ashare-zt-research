@@ -734,11 +734,14 @@ def main(argv: list[str] | None = None) -> int:
             anomaly_alerts.sort(key=lambda x: (stage_ord.get(x.anomaly_control_stage, 9), -x.dev_10d_pct))
             print(f"\n🚦 控异动阶段监测（共 {len(anomaly_alerts)} 只进入控异动警戒区）:")
             for st in anomaly_alerts:
-                cap_txt = (
-                    f"明日压异动上限 {st.next_day_safe_gain_pct:+.2f}%"
-                    if st.next_day_safe_gain_pct is not None
-                    else "已入重点监控"
-                )
+                if st.next_day_safe_gain_pct is not None:
+                    cap_txt = f"明日压异动上限 {st.next_day_safe_gain_pct:+.2f}%"
+                elif st.anomaly_control_stage == "已触严重异动":
+                    cap_txt = "超跌负向严重异动监控期" if getattr(st, "severe_direction", "") == "down" else "已入10日重点监控期"
+                elif getattr(st, "est_boards_to_severe", None) is not None:
+                    cap_txt = f"预计约 {st.est_boards_to_severe:.1f} 板触{getattr(st, 'tightest_severe_rule', '') or '严重异动'}"
+                else:
+                    cap_txt = "关注后续连板偏离"
                 print(
                     f"  - [{st.anomaly_control_stage}] {st.name}({st.code}) {st.zt_stats_label} "
                     f"| 基准:{st.anomaly_benchmark} 10日偏离{st.dev_10d_pct:+.1f}% / 30日偏离{st.dev_30d_pct:+.1f}% "

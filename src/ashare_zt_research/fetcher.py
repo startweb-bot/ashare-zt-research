@@ -1796,6 +1796,7 @@ class AShareFetcher:
                     "gain_10d_pct": gain_10d,
                     "gain_30d_pct": gain_30d,
                     "recent_closes": [[str(row[0])[:10], float(row[2])] for row in rows[-45:]],
+                    "recent_volumes": [float(row[5]) if len(row) >= 6 else 0.0 for row in rows[-45:]],
                     **ma_align,
                 }
                 self._write_json_cache(cache_path, res)

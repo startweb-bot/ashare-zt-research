@@ -8,7 +8,7 @@ from typing import Any
 
 import pandas as pd
 
-from .anomaly import evaluate_anomaly_control
+from .anomaly import evaluate_anomaly_control, finalize_zt_anomaly_triggers
 from .capital_inflow import enrich_capital_inflow_dual_outlook
 from .fetcher import code_to_board_type, code_to_market, format_hhmmss, now_cst
 from .huatai import build_huatai_zhangle_radar
@@ -632,9 +632,9 @@ def build_daily_report(
                 matched_tag = "回购增持"
             elif any(k in t for k in ("业绩预告", "业绩快报", "预增", "扭亏")):
                 matched_tag = "业绩催化"
-            elif any(k in t for k in ("严重异常波动", "停牌核查")):
+            elif any(k in t for k in ("严重异常波动", "停牌核查")) and not any(cb in t for cb in ("转债", "可转换公司债券")):
                 matched_tag = "严重异动"
-            elif "异常波动" in t:
+            elif "异常波动" in t and not any(cb in t for cb in ("转债", "可转换公司债券")):
                 matched_tag = "异动公告"
             if matched_tag:
                 if matched_tag not in ann_tags:
@@ -644,12 +644,17 @@ def build_daily_report(
         # Exact benchmark-adjusted anomaly &控异动 evaluation
         raw_rc = k_info.get("recent_closes") or []
         recent_closes = [(str(x[0]), float(x[1])) for x in raw_rc if isinstance(x, (list, tuple)) and len(x) >= 2]
+        raw_rv = k_info.get("recent_volumes") or []
+        recent_volumes = [float(v) for v in raw_rv] if len(raw_rv) == len(recent_closes) else None
         anom = evaluate_anomaly_control(
             market=mkt,
             board_type=board_t,
             recent_closes=recent_closes,
             benchmark_series=benchmark_series or {},
             ann_tags=ann_tags,
+            ann_highlights=ann_highlights,
+            recent_volumes=recent_volumes,
+            today_turnover_rate=turnover_rate,
         )
         anomaly_warn = bool(anom.get("anomaly_warning"))
 
@@ -753,11 +758,27 @@ def build_daily_report(
             anomaly_warning=anomaly_warn,
             anomaly_benchmark=str(anom.get("anomaly_benchmark") or ""),
             dev_3d_pct=round(_safe_float(anom.get("dev_3d_pct")), 2),
+            dev_3d_days=_safe_int(anom.get("dev_3d_days"), 1),
             dev_10d_pct=round(_safe_float(anom.get("dev_10d_pct")), 2),
             dev_30d_pct=round(_safe_float(anom.get("dev_30d_pct")), 2),
+            min_dev_10d_pct=round(_safe_float(anom.get("min_dev_10d_pct")), 2),
             normal_anomaly_10d_count=_safe_int(anom.get("normal_anomaly_10d_count")),
             normal_anomaly_10d_limit=_safe_int(anom.get("normal_anomaly_10d_limit"), 4),
+            neg_anomaly_10d_count=_safe_int(anom.get("neg_anomaly_10d_count")),
+            triggered_3d_today=bool(anom.get("triggered_3d_today")),
+            trigger_3d_clause=str(anom.get("trigger_3d_clause") or ""),
+            triggered_1d_lhb_today=bool(anom.get("triggered_1d_lhb_today")),
+            lhb_1d_clauses=list(anom.get("lhb_1d_clauses") or []),
+            triggered_severe_today=bool(anom.get("triggered_severe_today")),
+            severe_direction=str(anom.get("severe_direction") or ""),
+            next_zt_triggers_3d=bool(anom.get("next_zt_triggers_3d")),
+            next_zt_dev_3d_pct=round(_safe_float(anom.get("next_zt_dev_3d_pct")), 2),
+            next_day_safe_3d_gain_pct=anom.get("next_day_safe_3d_gain_pct"),
             next_day_safe_gain_pct=anom.get("next_day_safe_gain_pct"),
+            severe_headroom_pct=anom.get("severe_headroom_pct"),
+            est_boards_to_severe=anom.get("est_boards_to_severe"),
+            tightest_severe_rule=str(anom.get("tightest_severe_rule") or ""),
+            recent_normal_triggers=list(anom.get("recent_normal_triggers") or []),
             next_day_zt_triggers_severe=bool(anom.get("next_day_zt_triggers_severe")),
             anomaly_control_stage=str(anom.get("anomaly_control_stage") or "安全区间"),
             anomaly_control_note=str(anom.get("anomaly_control_note") or ""),
@@ -972,6 +993,9 @@ def build_daily_report(
 
     # 5.65 Tonghuashun (同花顺) zero-key cross-validation + optional Fuyao official API
     ths_snapshot = apply_ths_cross_validation(zt_stocks, theme_clusters, ths_sector_raw, fuyao_raw=fuyao_raw)
+
+    # 5.66 Cross-verify mathematical anomaly triggers with official LHB clauses & Fuyao monitor tags
+    finalize_zt_anomaly_triggers(zt_stocks)
 
     # 5.68 Intraday seal-order change & broken-board duration analysis
     apply_seal_order_analysis(zt_stocks, zb_stocks, seal_events_raw or {})
