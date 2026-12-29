@@ -1129,7 +1129,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <!-- TAB 1.4: Weak-Sector Counter-Trend Resisters ('该弱不弱即为强') -->
   <section id="tab-counter-tab" class="hidden">
     <div class="panel">
-      <div class="panel-title">🛡️ 弱势板块「该弱不弱即为强」逆势抗跌雷达（覆盖弱势行业 + 细分行业 + 回调热门概念赛道）<small id="ctMeta">当所属行业或热门概念赛道整体走弱回调时，筛选逆势拉升突围、稳步收红或横盘拒绝杀跌且有资金承接的强势活口</small></div>
+      <div class="panel-title">🛡️ 近期强势板块「单日偏弱·该弱不弱」逆势活口雷达（仅盯近期走强主线 · 自动剔除持续阴跌板块）<small id="ctMeta">仅保留回调前 5/10/20 日明显走强且跑赢大盘、仅今日单日分歧回调的强势赛道，精准捕捉主线首次分歧日逆势突围或拒绝杀跌的核心活口</small></div>
       <div id="ctWeakSectorStrip" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
       <div id="ctCardSortBar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
         <span style="font-size:11.5px;color:var(--text-muted);font-weight:600;">↕️ 卡片内排序：</span>
@@ -1186,7 +1186,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <th class="center">强势分</th>
               <th class="center">抗跌分层</th>
               <th class="center">股票</th>
-              <th class="center">所属弱势板块 (跌幅)</th>
+              <th class="center">单日回调强势板块 (前10日→今日)</th>
               <th>细分行业 / 核心概念</th>
               <th class="num">个股涨跌 / 超额</th>
               <th class="num">当日主力净额</th>
@@ -4646,23 +4646,25 @@ function renderCounterTrendSummary() {
   }
 
   const wsList = ct.weak_sectors || [];
-  const indCnt = wsList.filter(w => w.kind !== "概念题材").length;
-  const conCnt = wsList.filter(w => w.kind === "概念题材").length;
+  const elimCnt = Number(ct.eliminated_chronic_weak_count || 0);
   if (metaEl) {
-    metaEl.textContent = `全市场共监测弱势下跌板块 ${ct.weak_sector_count || wsList.length} 个（重点覆盖 ${wsList.length} 个：行业/细分 ${indCnt} 个 + 热门概念赛道 ${conCnt} 个）｜ 精选展示 ${rawList.length} 只抗跌活口（主力逆势净流入托盘 ${ct.main_inflow_count || 0} 只）`;
+    metaEl.textContent = `今日共筛选出「近期强势 + 今日单日回调」赛道 ${wsList.length} 个${elimCnt > 0 ? `（已自动剔除持续阴跌/近期偏弱板块 ${elimCnt} 个）` : ''} ｜ 精选展示 ${rawList.length} 只抗跌活口（主力逆势净流入托盘 ${ct.main_inflow_count || 0} 只）`;
   }
 
   if (stripEl) {
-    const allBtn = `<button type="button" class="mkt-idx-btn ${!ctActiveWeakSector ? 'active' : ''}" onclick="selectCtWeakSector('')">全部弱势板块 (${rawList.length}只)</button>`;
+    const allBtn = `<button type="button" class="mkt-idx-btn ${!ctActiveWeakSector ? 'active' : ''}" onclick="selectCtWeakSector('')">全部单日回调强势板块 (${rawList.length}只)</button>`;
     const pills = wsList.map(ws => {
       const isAct = ctActiveWeakSector === ws.name;
-      const kTag = ws.kind === "概念题材" ? "题材·" : (ws.kind === "细分行业" ? "细分·" : "");
+      const fireIcon = (ws.trend_tag || "").startsWith("🔥") ? "🔥" : "📈";
+      const pre10 = Number(ws.pre10_pct || 0);
+      const pre5 = Number(ws.pre5_pct || 0);
+      const preLbl = pre10 >= pre5 ? `前10日${fmtPct(pre10)}` : `前5日${fmtPct(pre5)}`;
       const sty = isAct
         ? ""
-        : "color:var(--down);border-color:rgba(22,163,74,0.35);";
-      return `<button type="button" class="mkt-idx-btn ${isAct ? 'active' : ''}" style="${sty}" onclick="selectCtWeakSector('${esc(ws.name)}')" title="点击同时联动筛选上方三张卡片与下方明细表，仅看「${esc(ws.name)}」内的逆势抗跌股"><span style="opacity:0.75;font-size:10.5px;">${esc(kTag)}</span>${esc(ws.name)} <strong>${fmtPct(ws.pct_chg)}</strong> (${ws.resister_count}只)</button>`;
+        : "border-color:rgba(220,38,38,0.28);";
+      return `<button type="button" class="mkt-idx-btn ${isAct ? 'active' : ''}" style="${sty}" onclick="selectCtWeakSector('${esc(ws.name)}')" title="近期强势（调前5日${fmtPct(pre5)} · 调前10日${fmtPct(pre10)} · 调前20日${fmtPct(ws.pre20_pct || 0)}），今日单日回调 ${fmtPct(ws.pct_chg)}">${fireIcon}${esc(ws.name)} <span class="c-up" style="font-size:10.5px;">${esc(preLbl)}</span> <span style="color:var(--text-muted);">→</span> <strong class="c-down">今${fmtPct(ws.pct_chg)}</strong> (${ws.resister_count}只)</button>`;
     }).join("");
-    stripEl.innerHTML = `<span style="font-size:11.5px;color:var(--text-muted);align-self:center;font-weight:600;">📉 当日弱势板块/概念（共${wsList.length}个，点击联动筛选卡片+表格）：</span>${allBtn}${pills}`;
+    stripEl.innerHTML = `<span style="font-size:11.5px;color:var(--text-muted);align-self:center;font-weight:600;">🔥 近期强势·今日单日偏弱赛道（按近期趋势强弱排序，点击联动筛选）：</span>${allBtn}${pills}`;
   }
 
   const groups = [
@@ -4691,11 +4693,12 @@ function renderCounterTrendSummary() {
       const badges = `${boardPermMicroBadge(x.board_type)}${mnPill}${x.is_zt_today ? '<span class="pill pill-up" style="font-size:10px;padding:1px 5px;">涨停</span>' : ''}${x.ma_align_stage ? '<span class="pill pill-purple" style="font-size:10px;padding:1px 5px;">' + esc(x.ma_align_stage.slice(0, 4)) + '</span>' : ''}${zhangleMicroBadges(x)}`;
       const extraWs = (x.all_weak_sectors || []).filter(w => w !== x.weak_sector).slice(0, 1);
       const extraWsHtml = extraWs.length ? `<span class="si-sec-tag" style="color:var(--down);opacity:.82;">+${esc(extraWs[0])}</span>` : "";
+      const preTxt = x.sector_pre10_pct ? `前10日${fmtPct(x.sector_pre10_pct)}→` : "";
       return renderStockItem({
         name: x.name,
         badgesHtml: badges,
         metricHtml: `<span class="${x.pct_chg >= 0 ? 'c-up' : 'c-down'}">${fmtPct(x.pct_chg)}</span>`,
-        sectorHtml: `<span class="si-sec-tag" style="color:var(--down);">${esc(x.weak_sector)} ${fmtPct(x.sector_pct_chg)}</span>${extraWsHtml}${sectorMicroTag(x.industry !== x.weak_sector ? x.industry : '', (x.concepts || [])[0] || '')}`,
+        sectorHtml: `<span class="si-sec-tag">${esc(x.weak_sector)} <span class="c-up">${esc(preTxt)}</span><span class="c-down">今${fmtPct(x.sector_pct_chg)}</span></span>${extraWsHtml}${sectorMicroTag(x.industry !== x.weak_sector ? x.industry : '', (x.concepts || [])[0] || '')}`,
         subText: `超额+${Number(x.excess_pct).toFixed(1)}% · 额${fmtYuan(x.turnover_amount)}`,
         clickAttr,
         title: x.resilience_note || "",
@@ -4762,7 +4765,7 @@ function renderCounterTrendTable() {
       </td>
       <td class="center">
         <div style="font-weight:600;">${esc(x.weak_sector)}</div>
-        <div class="c-down" style="font-size:11.5px;font-weight:700;">${fmtPct(x.sector_pct_chg)}</div>
+        <div style="font-size:11px;">${x.sector_pre10_pct ? `<span class="c-up">前10日${fmtPct(x.sector_pre10_pct)}</span> → ` : ''}<strong class="c-down">今${fmtPct(x.sector_pct_chg)}</strong></div>
       </td>
       <td style="min-width:160px;max-width:215px;">
         <div style="font-weight:600;font-size:12px;">${esc(indLabel)}</div>
@@ -4794,8 +4797,8 @@ if (ctSecSel) {
   ((REPORT_DATA.counter_trend_resisters || {}).weak_sectors || []).forEach(ws => {
     const opt = document.createElement("option");
     opt.value = ws.name;
-    const kLbl = ws.kind ? `[${ws.kind}] ` : "";
-    opt.textContent = `${kLbl}${ws.name} (${ws.pct_chg.toFixed(2)}% · ${ws.resister_count}只)`;
+    const preLbl = ws.pre10_pct ? `前10日${ws.pre10_pct >= 0 ? '+' : ''}${ws.pre10_pct.toFixed(1)}% → ` : "";
+    opt.textContent = `${ws.name} (${preLbl}今${ws.pct_chg.toFixed(2)}% · ${ws.resister_count}只)`;
     ctSecSel.appendChild(opt);
   });
   ctSecSel.addEventListener("change", () => {
