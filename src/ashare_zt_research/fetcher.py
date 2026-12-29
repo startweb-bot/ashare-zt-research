@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import os
 import re
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -362,8 +364,11 @@ class AShareFetcher:
         return "", []
 
     def fetch_gov_policies(self, date_yyyymmdd: str, lookback_days: int = 14) -> list[dict[str, Any]]:
-        """Fetch recent official policies from gov.cn (State Council & Ministry policy libraries)."""
-        cache_path = self._day_cache_dir(date_yyyymmdd) / "gov_policies.json"
+        """Fetch recent official policies directly from authoritative .gov.cn portals:
+        State Council (gov.cn), Ministry Policy Library, NDRC (发改委), MOF (财政部),
+        PBOC (央行), CSRC (证监会), SASAC (国资委), and NBS (国家统计局).
+        """
+        cache_path = self._day_cache_dir(date_yyyymmdd) / "gov_policies_v2.json"
         cached = self._read_json_cache(cache_path)
         if cached is not None and isinstance(cached, list):
             return cached
@@ -375,66 +380,274 @@ class AShareFetcher:
         start_str = (end_dt - timedelta(days=lookback_days)).strftime("%Y-%m-%d")
         upper_str = upper_dt.strftime("%Y-%m-%d")
 
-        results: list[dict[str, Any]] = []
-        # 1. State Council latest policy JSON
-        try:
-            r = self._session.get(
-                "https://www.gov.cn/zhengce/zuixin/ZUIXINZHENGCE.json",
-                timeout=self.timeout,
-            )
-            r.raise_for_status()
-            items = r.json()
-            if isinstance(items, list):
-                for it in items:
-                    pub = str(it.get("DOCRELPUBTIME", "")).strip()[:10]
-                    if start_str <= pub <= upper_str:
-                        results.append(
-                            {
-                                "title": str(it.get("TITLE", "")).strip(),
-                                "summary": str(it.get("SUB_TITLE", "")).strip(),
-                                "pub_date": pub,
-                                "url": str(it.get("URL", "")).strip(),
-                                "source": "中国政府网",
-                            }
-                        )
-        except Exception as exc:
-            print(f"[warn] 拉取中国政府网最新政策失败: {exc}")
+        gov_hdrs = {
+            "User-Agent": (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/json,application/xhtml+xml,*/*;q=0.8",
+        }
 
-        # 2. Ministry policy library (发改委/工信部/财政部/证监会等部门文件)
-        try:
-            r2 = self._session.get(
-                "https://sousuo.www.gov.cn/search-gov/data",
-                params={
-                    "t": "zhengcelibrary_bm",
-                    "p": "1",
-                    "n": "30",
-                    "sort": "pubtime",
-                    "sortType": "1",
-                },
-                timeout=self.timeout,
+        results: list[dict[str, Any]] = []
+        seen_urls: set[str] = set()
+
+        def _append_item(title: str, summary: str, pub_date: str, url: str, source: str) -> None:
+            t_clean = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", str(title or "")))).strip()
+            s_clean = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", str(summary or "")))).strip()
+            p_clean = str(pub_date or "").strip()[:10].replace("/", "-").replace(".", "-")
+            if len(p_clean) == 8 and p_clean.isdigit():
+                p_clean = f"{p_clean[:4]}-{p_clean[4:6]}-{p_clean[6:8]}"
+            u_clean = str(url or "").strip()
+            if not t_clean or len(t_clean) < 6:
+                return
+            if p_clean and not (start_str <= p_clean <= upper_str):
+                return
+            dedup_k = u_clean or f"{source}:{t_clean[:28]}"
+            if dedup_k in seen_urls:
+                return
+            seen_urls.add(dedup_k)
+            results.append(
+                {
+                    "title": t_clean,
+                    "summary": s_clean,
+                    "pub_date": p_clean or upper_str,
+                    "url": u_clean,
+                    "source": source,
+                }
             )
-            r2.raise_for_status()
-            j2 = r2.json()
-            cat_map = ((j2.get("searchVO") or {}).get("catMap") or {})
-            docs: list[dict[str, Any]] = []
-            for v in cat_map.values():
-                if isinstance(v, dict) and isinstance(v.get("listVO"), list):
-                    docs.extend(v["listVO"])
-            for doc in docs:
-                pub = str(doc.get("pubtimeStr", "") or doc.get("pcode", "")).strip()[:10].replace(".", "-")
-                title = re.sub(r"<[^>]+>", "", str(doc.get("title", ""))).strip()
-                if title and (not pub or start_str <= pub <= upper_str):
-                    results.append(
-                        {
-                            "title": title,
-                            "summary": re.sub(r"<[^>]+>", "", str(doc.get("summary", ""))).strip(),
-                            "pub_date": pub or upper_str,
-                            "url": str(doc.get("url", "")).strip(),
-                            "source": "部委政策库",
-                        }
+
+        def _fetch_article_excerpt(art_url: str, max_chars: int = 900) -> str:
+            if not art_url or not art_url.startswith("http"):
+                return ""
+            try:
+                ra = self._session.get(art_url, headers=gov_hdrs, timeout=min(self.timeout, 6))
+                if ra.status_code != 200:
+                    return ""
+                ra.encoding = ra.apparent_encoding or "utf-8"
+                txt = re.sub(r"<!--.*?-->|<script.*?</script>|<style.*?</style>", " ", ra.text, flags=re.S | re.I)
+                # Prefer paragraphs inside TRS_Editor / Custom_UnionStyle / id="zoom" / article body
+                m_box = re.search(
+                    r'(?:TRS_Editor|Custom_UnionStyle|pages_content|article-content|id=["\']?zoom["\']?)[^>]*>(.*?)</div>',
+                    txt,
+                    flags=re.S | re.I,
+                )
+                chunk = m_box.group(1) if m_box else txt
+                clean = html.unescape(re.sub(r"<[^>]+>", " ", chunk))
+                clean = re.sub(r"\s+", " ", clean).strip()
+                if "网站地图" in clean and "当前位置" in clean:
+                    clean = clean.split("当前位置", 1)[-1]
+                return clean[:max_chars]
+            except Exception:
+                return ""
+
+        # 1. State Council latest official policies & key economic/ministry headlines (www.gov.cn)
+        yaowen_econ_kws = (
+            "国务院", "李强", "经济", "财政", "金融", "投资", "消费", "以旧换新", "设备更新", "资金",
+            "国债", "专项债", "央行", "证监会", "发改委", "工信部", "国资委", "商务部", "科技", "算力",
+            "人工智能", "芯片", "集成电路", "新能源", "电网", "低空", "航天", "央企", "并购", "资本市场",
+        )
+        for json_url, src_lbl, is_yaowen in (
+            ("https://www.gov.cn/zhengce/zuixin/ZUIXINZHENGCE.json", "中国政府网", False),
+            ("https://www.gov.cn/yaowen/liebiao/YAOWENLIEBIAO.json", "中国政府网", True),
+        ):
+            try:
+                r = self._session.get(json_url, headers=gov_hdrs, timeout=self.timeout)
+                r.raise_for_status()
+                items = r.json()
+                if isinstance(items, list):
+                    for it in items:
+                        ttl = str(it.get("TITLE", ""))
+                        if is_yaowen and not any(k in ttl for k in yaowen_econ_kws):
+                            continue
+                        pub = str(it.get("DOCRELPUBTIME", "")).strip()[:10]
+                        _append_item(
+                            ttl,
+                            str(it.get("SUB_TITLE", "")),
+                            pub,
+                            str(it.get("URL", "")),
+                            src_lbl,
+                        )
+            except Exception as exc:
+                print(f"[warn] 拉取 {src_lbl} ({json_url.split('/')[-1]}) 失败: {exc}")
+
+        # 2. State Council & Joint-Ministry Policy Libraries + State-Capital Funding Targeted Queries
+        gov_queries: list[tuple[dict[str, str], str]] = [
+            ({"t": "zhengcelibrary_gw", "p": "1", "n": "25", "sort": "pubtime", "sortType": "1"}, "中国政府网"),
+            ({"t": "zhengcelibrary_bm", "p": "1", "n": "45", "sort": "pubtime", "sortType": "1"}, "部委政策库"),
+            ({"t": "zhengcelibrary", "q": "资金", "p": "1", "n": "20", "sort": "pubtime", "sortType": "1"}, "部委政策库"),
+            ({"t": "zhengcelibrary", "q": "补贴", "p": "1", "n": "15", "sort": "pubtime", "sortType": "1"}, "部委政策库"),
+        ]
+        for q_params, src_lbl in gov_queries:
+            try:
+                r2 = self._session.get(
+                    "https://sousuo.www.gov.cn/search-gov/data",
+                    params=q_params,
+                    headers=gov_hdrs,
+                    timeout=self.timeout,
+                )
+                if r2.status_code != 200:
+                    continue
+                svo = (r2.json().get("searchVO") or {})
+                docs: list[dict[str, Any]] = list(svo.get("listVO") or [])
+                for v in (svo.get("catMap") or {}).values():
+                    if isinstance(v, dict) and isinstance(v.get("listVO"), list):
+                        docs.extend(v["listVO"])
+                for doc in docs:
+                    pub = str(doc.get("pubtimeStr", "") or doc.get("pcode", "")).strip()[:10].replace(".", "-")
+                    _append_item(
+                        str(doc.get("title", "")),
+                        str(doc.get("summary", "")),
+                        pub,
+                        str(doc.get("url", "")),
+                        src_lbl,
                     )
+            except Exception as exc:
+                print(f"[warn] 拉取政府政策库 ({q_params.get('t')}/{q_params.get('q', '')}) 失败: {exc}")
+
+        # 3. NDRC Official Portal (国家发改委官网: 政策通知 / 规章令 / 新闻发布)
+        for ndrc_base in (
+            "https://www.ndrc.gov.cn/xxgk/zcfb/tz/",
+            "https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/",
+            "https://www.ndrc.gov.cn/xwdt/xwfb/",
+        ):
+            try:
+                rn = self._session.get(ndrc_base, headers=gov_hdrs, timeout=min(self.timeout, 8))
+                if rn.status_code != 200:
+                    continue
+                rn.encoding = "utf-8"
+                fetched_bodies = 0
+                for href, ymd, raw_t in re.findall(
+                    r'href=["\']([^"\']*t(\d{8})_\d+\.html)["\'][^>]*>(.*?)</a>',
+                    rn.text,
+                    flags=re.S,
+                ):
+                    pub_d = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+                    if not (start_str <= pub_d <= upper_str):
+                        continue
+                    full_u = urllib.parse.urljoin(ndrc_base, href)
+                    t_txt = re.sub(r"<[^>]+>", "", raw_t).strip()
+                    if not t_txt or "一图读懂" in t_txt:
+                        continue
+                    excerpt = ""
+                    if fetched_bodies < 4:
+                        excerpt = _fetch_article_excerpt(full_u)
+                        fetched_bodies += 1
+                    _append_item(t_txt, excerpt, pub_d, full_u, "国家发改委")
+            except Exception as exc:
+                print(f"[warn] 拉取国家发改委官网 ({ndrc_base.rstrip('/').split('/')[-1]}) 失败: {exc}")
+
+        # 4. Ministry of Finance Official Portal (财政部官网: 政策发布 / 财政要闻 / 政策公报)
+        for mof_base in (
+            "https://www.mof.gov.cn/zhengwuxinxi/zhengcefabu/",
+            "https://www.mof.gov.cn/zhengwuxinxi/caizhengxinwen/",
+            "https://www.mof.gov.cn/gkml/",
+        ):
+            try:
+                rm = self._session.get(mof_base, headers=gov_hdrs, timeout=min(self.timeout, 8))
+                if rm.status_code != 200:
+                    continue
+                rm.encoding = "utf-8"
+                fetched_bodies = 0
+                for href, ymd, raw_t in re.findall(
+                    r'href=["\']([^"\']*t(\d{8})_\d+\.htm[l]?)["\'][^>]*>([^<]{6,})</a>',
+                    rm.text,
+                ):
+                    pub_d = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+                    if not (start_str <= pub_d <= upper_str):
+                        continue
+                    full_u = urllib.parse.urljoin(mof_base, href)
+                    excerpt = ""
+                    if fetched_bodies < 4:
+                        excerpt = _fetch_article_excerpt(full_u)
+                        fetched_bodies += 1
+                    _append_item(raw_t, excerpt, pub_d, full_u, "财政部")
+            except Exception as exc:
+                print(f"[warn] 拉取财政部官网失败: {exc}")
+
+        # 5. People's Bank of China Official Portal (中国人民银行官网: 新闻发布/货币政策例会)
+        try:
+            pbc_base = "http://www.pbc.gov.cn/goutongjiaoliu/113456/113469/index.html"
+            rp = self._session.get(pbc_base, headers=gov_hdrs, timeout=min(self.timeout, 8))
+            if rp.status_code == 200:
+                rp.encoding = "utf-8"
+                fetched_bodies = 0
+                for href, raw_t, pub_d in re.findall(
+                    r'<a[^>]+href=["\'](/goutongjiaoliu/[^"\']+\d+/index\.html)["\'][^>]*>(.*?)</a>.*?(\d{4}-\d{2}-\d{2})',
+                    rp.text,
+                    flags=re.S,
+                ):
+                    if not (start_str <= pub_d <= upper_str):
+                        continue
+                    full_u = urllib.parse.urljoin("http://www.pbc.gov.cn", href)
+                    excerpt = ""
+                    if fetched_bodies < 3:
+                        excerpt = _fetch_article_excerpt(full_u)
+                        fetched_bodies += 1
+                    _append_item(raw_t, excerpt, pub_d, full_u, "中国人民银行")
         except Exception as exc:
-            print(f"[warn] 拉取部委政策库失败: {exc}")
+            print(f"[warn] 拉取中国人民银行官网失败: {exc}")
+
+        # 6. CSRC Official JSON API (中国证监会官网: 证监会要闻 + 证监会公告/令)
+        for cid in ("a1a078ee0bc54721ab6b148884c784a8", "625a2f95cc104c1d8b646f98d9f87470"):
+            try:
+                rc = self._session.get(
+                    f"http://www.csrc.gov.cn/searchList/{cid}",
+                    params={"_isAgg": "true", "_isJson": "true", "_pageSize": "15", "_template": "index", "page": "1"},
+                    headers=gov_hdrs,
+                    timeout=min(self.timeout, 8),
+                )
+                if rc.status_code != 200:
+                    continue
+                for row in ((rc.json().get("data") or {}).get("results") or []):
+                    pub_d = str(row.get("publishedTimeStr") or "")[:10]
+                    raw_u = str(row.get("url") or "").strip()
+                    full_u = urllib.parse.urljoin("http://www.csrc.gov.cn", raw_u) if raw_u else ""
+                    content_txt = str(row.get("content") or row.get("subTitle") or "")
+                    _append_item(str(row.get("title") or ""), content_txt, pub_d, full_u, "中国证监会")
+            except Exception as exc:
+                print(f"[warn] 拉取中国证监会官网失败: {exc}")
+
+        # 7. SASAC Official Portal (国务院国资委官网: 国资要闻 + 政策发布)
+        for sasac_base in (
+            "http://www.sasac.gov.cn/n2588025/n2588119/index.html",
+            "http://www.sasac.gov.cn/n2588035/n2588320/n2588335/index.html",
+        ):
+            try:
+                rs = self._session.get(sasac_base, headers=gov_hdrs, timeout=min(self.timeout, 8))
+                if rs.status_code != 200:
+                    continue
+                rs.encoding = "utf-8"
+                for href, raw_t, pub_d in re.findall(
+                    r'<a[^>]+href=["\']([^"\']+/c\d+/content\.html)["\'][^>]*>([^<]{6,})</a>.*?(\d{4}-\d{2}-\d{2})',
+                    rs.text,
+                    flags=re.S,
+                ):
+                    if not (start_str <= pub_d <= upper_str):
+                        continue
+                    full_u = urllib.parse.urljoin(sasac_base, href)
+                    _append_item(raw_t, "", pub_d, full_u, "国务院国资委")
+            except Exception as exc:
+                print(f"[warn] 拉取国务院国资委官网失败: {exc}")
+
+        # 8. National Bureau of Statistics Official Portal (国家统计局官网: 权威数据最新发布)
+        try:
+            st_base = "https://www.stats.gov.cn/sj/zxfb/"
+            rst = self._session.get(st_base, headers=gov_hdrs, timeout=min(self.timeout, 8))
+            if rst.status_code == 200:
+                rst.encoding = "utf-8"
+                for href, ymd, raw_t in re.findall(
+                    r'href=["\']([^"\']*t(\d{8})_\d+\.html)["\'][^>]*>([^<]{6,})</a>',
+                    rst.text,
+                ):
+                    if "..." in raw_t:
+                        continue
+                    pub_d = f"{ymd[:4]}-{ymd[4:6]}-{ymd[6:8]}"
+                    if not (start_str <= pub_d <= upper_str):
+                        continue
+                    full_u = urllib.parse.urljoin(st_base, href)
+                    _append_item(raw_t, "", pub_d, full_u, "国家统计局")
+        except Exception as exc:
+            print(f"[warn] 拉取国家统计局官网失败: {exc}")
 
         if results:
             self._write_json_cache(cache_path, results)

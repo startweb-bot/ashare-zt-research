@@ -751,7 +751,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
 
     <div class="panel">
-      <div class="panel-title">国家政策与当日涨停共振速览 <small>来源：新闻联播({{ cctv_date or '无' }}) / 中国政府网 / 部委政策库 / 财联社电报</small></div>
+      <div class="panel-title">国家政策与当日涨停共振速览 <small>权威信源：中国政府网 / 发改委 / 财政部 / 央行 / 证监会 / 国资委 / 部委政策库 / 新闻联播({{ cctv_date or '无' }})</small></div>
       <div class="theme-grid" id="overviewPolicyGrid"></div>
     </div>
 
@@ -1193,21 +1193,39 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- TAB 1.5: National Policy Radar -->
+  <!-- TAB 1.5: National Policy Radar (Ordered strictly by Capital Impact & Official Authority; Weight-Guard placed at bottom) -->
   <section id="tab-policy-tab" class="hidden">
+    <!-- 1. Concrete State Fiscal & Capital Investment (Top Priority) -->
     <div class="panel" id="policyFundingPanel">
-      <div class="panel-title">💰 国家资金投入重点监测（财政拨款 / 特别国债 / 专项债 / 再贷款 / 国有大行与央企参设产业基金）<small id="policyFundingMeta">共捕获 {{ sentiment.policy_funding_count }} 条含国家资金投入政策（其中强资金落地 {{ sentiment.policy_strong_funding_count }} 条）</small></div>
+      <div class="panel-title">💰 国家真金白银资金投入重点监测（超长期特别国债 / 专项债 / 财政补贴贴息 / 央行再贷款·互换便利 / 国家大基金与央企产业基金）<small id="policyFundingMeta">直连国务院/中国政府网、财政部、国家发改委、央行、证监会、国资委、统计局及大行公告 ｜ 共捕获 {{ sentiment.policy_funding_count }} 条资金政策（强资金落地 {{ sentiment.policy_strong_funding_count }} 条）</small></div>
       <div class="theme-grid" id="policyFundingGrid"></div>
     </div>
 
+    <!-- 2. Authoritative Policy -> A-Share Sector Capital Resonance Matrix -->
+    <div class="panel" id="policySignalPanel">
+      <div class="panel-title">🎯 权威官方政策 → A股受益板块与涨停资金共振矩阵 <small>优先置顶「含国家真金白银投入 + 当日涨停共振」的核心受益赛道，直击资金与政策合力方向</small></div>
+      <div class="theme-grid" id="policySignalGrid"></div>
+    </div>
+
+    <!-- 3. Active Big-Money Capital Flows & New/Increased Official Positions -->
     <div class="panel" id="nationalTeamPanel">
-      <div class="panel-title">🏛️ 国家队专项监测（中央汇金/国新扫货宽基ETF与银行大权重 · 社保/养老金/国家大基金/国资险资）<small id="nationalTeamMeta">日频追踪中央汇金/国新宽基ETF护盘与国有大行/险资/中字头权重阵地，季报追踪五大国家队阵营官方重仓与新进增仓</small></div>
+      <div class="panel-title">💸 大资金真金白银调仓 · ETF每日净申赎扫货 &amp; 国家队/四大机构新进增仓追踪 <small id="nationalTeamMeta">聚焦增量真金白银：日频追踪宽基/行业 ETF 实际净申购金额，季报优先置顶国家队五大阵营与四大机构「新进 / 增仓」标的</small></div>
 
-      <div class="grid-2" style="margin-bottom:16px;" id="ntGuardGrid"></div>
-
-      <div style="padding-top:14px;border-top:1px solid var(--border);" id="ntCampsSection">
+      <!-- 3A. Daily ETF Real-Money Creation/Redemption + Huijin/Guoxin Broad-ETF Sweep -->
+      <div style="margin-bottom:16px;" id="bmEtfSection">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <div style="font-size:13.5px;font-weight:700;">🧭 国家队五大阵营官方持仓与新进增仓追踪（汇金证金国新 / 国家大基金 / 社保 / 养老金 / 国资险资与鸿鹄基金）</div>
+          <div style="font-size:13.5px;font-weight:700;">📊 基金与宽基/行业 ETF 每日真金白银申赎调仓（中央汇金/国新宽基扫货 × 行业赛道资金流入）</div>
+          <div id="bmEtfDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
+        </div>
+        <div id="ntBroadEtfBanner" style="margin-bottom:8px;"></div>
+        <div id="bmEtfSummaryBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
+        <div class="grid-2" style="margin-bottom:0;" id="bmEtfGrid"></div>
+      </div>
+
+      <!-- 3B. Five National Team Camps Official Holdings (Default sorted by New/Added Active Capital!) -->
+      <div style="padding-top:14px;border-top:1px solid var(--border);margin-bottom:16px;" id="ntCampsSection">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="font-size:13.5px;font-weight:700;">🧭 国家队五大阵营官方重仓与新进增仓追踪（汇金证金国新 / 国家大基金 / 社保 / 养老金 / 国资险资与鸿鹄基金）</div>
           <div id="ntCampsDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
         </div>
         <div id="ntCampTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
@@ -1215,16 +1233,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <div class="filter-bar" style="margin-bottom:8px;">
           <input type="text" id="ntCampSearch" placeholder="搜索股票代码 / 名称 / 所属板块 / 国家队主体或组合名..." />
           <select id="ntCampActFilter">
-            <option value="">全部变动动作</option>
-            <option value="add">仅看新进 / 增仓</option>
-            <option value="new">仅看新进建仓</option>
-            <option value="cut">仅看减仓</option>
+            <option value="">全部持仓（新进/增仓优先置顶）</option>
+            <option value="add">🔥 仅看新进 + 增仓（增量资金）</option>
+            <option value="new">🆕 仅看新进建仓</option>
+            <option value="cut">📉 仅看减仓</option>
           </select>
           <select id="ntCampSort">
-            <option value="default">默认（持仓市值从高到低 ↓）</option>
+            <option value="new_first">🔥 按新进 / 增仓优先排序（默认）</option>
+            <option value="default">按持仓总市值从高到低 (↓)</option>
             <option value="free_ratio">按占流通股比例排序 (↓)</option>
-            <option value="new_first">按新进 / 增仓优先排序</option>
-            <option value="delta_shares">按增持股数排序 (↓)</option>
+            <option value="delta_shares">按本季增持股数排序 (↓)</option>
           </select>
           <span id="ntCampCount" style="color:var(--text-muted);font-size:12px;"></span>
           <button type="button" class="card-action-btn" id="ntCampExpandBtn">展开全部行</button>
@@ -1248,63 +1266,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </table>
         </div>
       </div>
-    </div>
 
-    <div class="panel" id="bigMoneyRadarPanel">
-      <div class="panel-title">🏦 大资金持仓 · 基金/ETF 调仓 · 沪深300权重股变动监测 <small id="bigMoneyMeta">追踪沪市 ETF 每日净申赎、沪深300核心权重股异动与公募/社保/险资/QFII最新重仓调仓（全部标注精确日期与所属板块）</small></div>
-
-      <div style="margin-bottom:16px;" id="bmEtfSection">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <div style="font-size:13.5px;font-weight:700;">📊 基金与 ETF 每日资金申赎调仓（官方份额变动 × 当日净值）</div>
-          <div id="bmEtfDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
-        </div>
-        <div id="bmEtfSummaryBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
-        <div class="grid-2" style="margin-bottom:0;" id="bmEtfGrid"></div>
-      </div>
-
-      <div style="margin-bottom:16px;padding-top:14px;border-top:1px solid var(--border);" id="bmHwSection">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <div style="font-size:13.5px;font-weight:700;">⚖️ 沪深300 核心权重股每日变动与主力资金调仓（Top 30 权重）</div>
-          <div id="bmHwDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
-        </div>
-        <div class="grid-2" style="margin-bottom:10px;" id="bmHwHighlightGrid"></div>
-        <div class="filter-bar" style="margin-bottom:8px;">
-          <input type="text" id="bmHwSearch" placeholder="搜索权重股代码 / 名称 / 行业 / 概念 / 变动信号..." />
-          <select id="bmHwSort">
-            <option value="rank">按沪深300权重排序</option>
-            <option value="abs_impact">按指数拉动/拖累影响排序</option>
-            <option value="main_net_desc">按主力净流入排序</option>
-            <option value="main_net_asc">按主力净流出排序</option>
-            <option value="pct_desc">按当日涨幅排序</option>
-            <option value="pct_asc">按当日跌幅排序</option>
-          </select>
-          <span id="bmHwCount" style="color:var(--text-muted);font-size:12px;"></span>
-        </div>
-        <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
-          <table style="font-size:12px;">
-            <thead>
-              <tr>
-                <th class="center">权重#</th>
-                <th>股票 / 代码</th>
-                <th>所属板块 / 概念</th>
-                <th class="num">沪深300权重</th>
-                <th class="num">当日涨跌</th>
-                <th class="num">指数贡献</th>
-                <th class="num">当日主力净额</th>
-                <th class="num">近5日主力</th>
-                <th class="num">成交额</th>
-                <th class="center">变动信号</th>
-                <th class="center">数据日期</th>
-              </tr>
-            </thead>
-            <tbody id="bmHwTbody"></tbody>
-          </table>
-        </div>
-      </div>
-
+      <!-- 3C. Four Major Institutional Groups Holdings (Default sorted by Added Value!) -->
       <div style="padding-top:14px;border-top:1px solid var(--border);" id="bmInstSection">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <div style="font-size:13.5px;font-weight:700;">🏛️ 四大类大资金最新持仓与调仓动向（公募基金 / 社保基金 / 险资 / QFII）</div>
+          <div style="font-size:13.5px;font-weight:700;">🏛️ 四大类大资金最新持仓与增持调仓动向（公募基金 / 社保基金 / 险资 / QFII）</div>
           <div id="bmInstDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
         </div>
         <div class="filter-bar" style="margin-bottom:8px;">
@@ -1315,9 +1281,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <option value="cut">📉 仅减仓调仓</option>
           </select>
           <select id="bmInstSort">
-            <option value="hold_value">按持股市值排序 (↓)</option>
+            <option value="change_value">🔥 按本季增持市值排序（真金加仓↓）</option>
+            <option value="hold_value">按持股市值总额排序 (↓)</option>
             <option value="org_count">按持仓机构家数排序 (↓)</option>
-            <option value="change_value">按本季增持市值排序 (↓)</option>
             <option value="free_ratio">按占流通股比例排序 (↓)</option>
           </select>
           <input type="text" id="bmInstSearch" placeholder="搜索代码 / 名称 / 行业 / 概念..." />
@@ -1346,18 +1312,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
 
-    <div class="panel">
-      <div class="panel-title">政策 → A股板块共振矩阵 <small>优先置顶含国家资金投入的受益板块，自动交叉印证当日涨停股</small></div>
-      <div class="theme-grid" id="policySignalGrid"></div>
-    </div>
-    <div class="panel">
-      <div class="panel-title">国家政策、新闻联播与重磅要闻明细 <small>共 {{ sentiment.policy_count }} 条（S级高层定调 {{ sentiment.policy_s_count }} 条 ｜ 国家资金投入 {{ sentiment.policy_funding_count }} 条）</small></div>
+    <!-- 4. Comprehensive Official Policy & Ministry Document Table -->
+    <div class="panel" id="policyTablePanel">
+      <div class="panel-title">📜 权威官方政策库（国务院 / 发改委 / 财政部 / 央行 / 证监会 / 国资委 / 统计局 / 新闻联播）<small>共 {{ sentiment.policy_count }} 条（S级高层定调 {{ sentiment.policy_s_count }} 条 ｜ 国家资金投入 {{ sentiment.policy_funding_count }} 条 ｜ 默认按资金投入与官方权威优先排序）</small></div>
       <div class="filter-bar">
-        <input type="text" id="policySearch" placeholder="搜索政策标题 / 摘要 / 资金金额 / 映射板块 / 共振涨停股..." />
+        <input type="text" id="policySearch" placeholder="搜索政策标题 / 文号 / 摘要 / 资金金额 / 映射板块 / 共振涨停股..." />
         <select id="policyFundingFilter">
-          <option value="">全部政策（含普通定调）</option>
-          <option value="funding_all">💰 仅国家资金投入政策</option>
-          <option value="funding_strong">🔥 仅强资金落地（国债/财政/补贴/大基金/大额投资）</option>
+          <option value="">全部政策（资金与官方置顶）</option>
+          <option value="funding_all">💰 仅含国家真金白银资金投入</option>
+          <option value="funding_strong">🔥 仅强资金落地（国债/财政/补贴/再贷款/大基金）</option>
+          <option value="official_only">🏛️ 仅官方部委/政府网/联播/法定公告（剔除快讯）</option>
         </select>
         <select id="policyLevelFilter">
           <option value="">全部政策级别</option>
@@ -1366,31 +1330,94 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <option value="B级·产业催化">B级·产业催化</option>
         </select>
         <select id="policySourceFilter">
-          <option value="">全部来源</option>
-          <option value="新闻联播">新闻联播</option>
-          <option value="中国政府网">中国政府网</option>
-          <option value="部委政策库">部委政策库</option>
-          <option value="国家队/大行公告">国家队/大行公告</option>
-          <option value="财联社电报">财联社电报</option>
-          <option value="东财要闻">东财要闻</option>
-          <option value="同花顺快讯">同花顺快讯</option>
+          <option value="">全部信源</option>
+          <optgroup label="🏛️ 中央政府与部委官方一手源">
+            <option value="中国政府网">中国政府网 (国务院/中办国办)</option>
+            <option value="财政部">财政部官网</option>
+            <option value="国家发改委">国家发改委官网</option>
+            <option value="中国人民银行">中国人民银行官网 (央行)</option>
+            <option value="中国证监会">中国证监会官网</option>
+            <option value="国务院国资委">国务院国资委官网</option>
+            <option value="国家统计局">国家统计局官网</option>
+            <option value="部委政策库">国务院部委政策库</option>
+            <option value="新闻联播">央视新闻联播</option>
+            <option value="国家队/大行公告">国家队/国有大行法定公告</option>
+          </optgroup>
+          <optgroup label="📰 市场资讯补充源">
+            <option value="财联社电报">财联社电报</option>
+            <option value="同花顺快讯">同花顺快讯</option>
+            <option value="东财要闻">东财要闻</option>
+          </optgroup>
         </select>
         <select id="policySectorFilter"><option value="">全部映射板块</option></select>
+        <select id="policySortSelect">
+          <option value="capital_first">💰 资金投入 &amp; 官方权威优先（默认）</option>
+          <option value="official_first">🏛️ 官方一手信源 &amp; 级别优先</option>
+          <option value="zt_resonance">🔥 当日共振涨停股最多优先 (↓)</option>
+          <option value="date_desc">🕒 发布时间最新优先 (↓)</option>
+        </select>
         <span id="policyFilterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th class="center">级别 / 来源</th>
-              <th class="center">日期</th>
-              <th>政策标题与核心摘要</th>
+              <th class="center">级别 / 权威来源</th>
+              <th class="center">发布日期</th>
+              <th>政策标题、资金规模与核心摘要</th>
               <th>映射受益板块</th>
               <th>当日共振涨停股</th>
             </tr>
           </thead>
           <tbody id="policyTbody"></tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- 5. Heavyweight Guard & Index Contribution Reference (Placed at bottom per user workflow) -->
+    <div class="panel" id="bigMoneyRadarPanel" style="opacity:0.96;">
+      <div class="panel-title">🛡️ 大权重护盘温度计（国有六大行 / 国资险资 / 中字头护盘阵地 &amp; 沪深300核心权重股参考）<small id="bigMoneyMeta">低弹性大市值权重与指数拉动/拖累参考区（已置于页尾，避免遮挡上方政策资金主线与增量选股视野）</small></div>
+
+      <div class="grid-2" style="margin-bottom:16px;" id="ntGuardGrid"></div>
+
+      <div style="padding-top:14px;border-top:1px solid var(--border);" id="bmHwSection">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="font-size:13.5px;font-weight:700;">⚖️ 沪深300 核心权重股每日变动与主力资金调仓（Top 30 权重）</div>
+          <div id="bmHwDateBadge" style="font-size:12px;color:var(--text-muted);"></div>
+        </div>
+        <div class="grid-2" style="margin-bottom:10px;" id="bmHwHighlightGrid"></div>
+        <div class="filter-bar" style="margin-bottom:8px;">
+          <input type="text" id="bmHwSearch" placeholder="搜索权重股代码 / 名称 / 行业 / 概念 / 变动信号..." />
+          <select id="bmHwSort">
+            <option value="rank">按沪深300权重排序</option>
+            <option value="abs_impact">按指数拉动/拖累影响排序</option>
+            <option value="main_net_desc">按主力净流入排序</option>
+            <option value="main_net_asc">按主力净流出排序</option>
+            <option value="pct_desc">按当日涨幅排序</option>
+            <option value="pct_asc">按当日跌幅排序</option>
+          </select>
+          <span id="bmHwCount" style="color:var(--text-muted);font-size:12px;"></span>
+        </div>
+        <div class="table-wrap" style="max-height:340px;overflow-y:auto;">
+          <table style="font-size:12px;">
+            <thead>
+              <tr>
+                <th class="center">权重#</th>
+                <th>股票 / 代码</th>
+                <th>所属板块 / 概念</th>
+                <th class="num">沪深300权重</th>
+                <th class="num">当日涨跌</th>
+                <th class="num">指数贡献</th>
+                <th class="num">当日主力净额</th>
+                <th class="num">近5日主力</th>
+                <th class="num">成交额</th>
+                <th class="center">变动信号</th>
+                <th class="center">数据日期</th>
+              </tr>
+            </thead>
+            <tbody id="bmHwTbody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
@@ -2220,10 +2247,35 @@ function policyFundingPill(lv) {
   return "";
 }
 
+const OFFICIAL_POLICY_SOURCES = new Set([
+  "中国政府网", "财政部", "国家发改委", "中国人民银行", "中国证监会",
+  "国务院国资委", "国家统计局", "部委政策库", "新闻联播", "国家队/大行公告"
+]);
+
+function policySourceBadge(src) {
+  const s = String(src || "").trim();
+  if (OFFICIAL_POLICY_SOURCES.has(s)) {
+    return `<span class="pill pill-blue" style="font-size:10.5px;padding:1px 6px;" title="中央政府与部委官方一手权威信源">🏛️${esc(s)}</span>`;
+  }
+  return `<span style="font-size:11px;color:var(--text-muted);">${esc(s)}</span>`;
+}
+
 function renderPolicyFundingCards() {
   const grid = document.getElementById("policyFundingGrid");
   if (!grid) return;
   let fItems = (REPORT_DATA.policy_items || []).filter(p => p.has_state_funding);
+  fItems.sort((a, b) => {
+    const fa = a.funding_level === "💰强资金落地" ? 0 : 1;
+    const fb = b.funding_level === "💰强资金落地" ? 0 : 1;
+    if (fa !== fb) return fa - fb;
+    const oa = OFFICIAL_POLICY_SOURCES.has(a.source) ? 0 : 1;
+    const ob = OFFICIAL_POLICY_SOURCES.has(b.source) ? 0 : 1;
+    if (oa !== ob) return oa - ob;
+    const aa = Number(a.funding_amount_max_yi || 0);
+    const ab = Number(b.funding_amount_max_yi || 0);
+    if (ab !== aa) return ab - aa;
+    return ((b.matched_zt_codes || []).length - (a.matched_zt_codes || []).length) || String(b.pub_date || "").localeCompare(String(a.pub_date || ""));
+  });
   if (GLOBAL_Q.active) {
     fItems = fItems.filter(p =>
       (p.matched_zt_codes || []).some(c => matchGlobalStock(c, (stockByCode[c] || {}).name || "")) ||
@@ -2234,7 +2286,7 @@ function renderPolicyFundingCards() {
     grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12px;color:var(--text-muted);">${GLOBAL_Q.active ? '当前检索股票暂无关联的国家资金投入政策条目。' : '当期政策以方向定调与行业监管为主，暂未监测到新增明确财政拨款/特别国债/国资基金等大额国家资金投入公告。'}</div></div>`;
     return;
   }
-  const showFItems = GLOBAL_Q.active ? fItems : fItems.slice(0, 9);
+  const showFItems = GLOBAL_Q.active ? fItems : fItems.slice(0, 12);
   grid.innerHTML = showFItems.map(p => {
     const titleHtml = p.url
       ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:700;text-decoration:none;font-size:13px;">${esc(p.title)} ↗</a>`
@@ -2254,7 +2306,7 @@ function renderPolicyFundingCards() {
         <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">${policyFundingPill(p.funding_level)} ${policyLevelPill(p.level)}</div>
         <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
           <span class="pill pill-gray" style="font-size:10.5px;">📅 ${esc(p.pub_date || REPORT_DATA.trade_date)}</span>
-          <span style="font-size:11px;color:var(--text-muted);">${esc(p.source)}</span>
+          ${policySourceBadge(p.source)}
         </div>
       </div>
       <div style="margin-bottom:6px;line-height:1.4;">${titleHtml}</div>
@@ -2286,8 +2338,11 @@ function renderPolicySignalCard(sig) {
     : (sig.sample_titles || []).slice(0, 2).map(t => ({ title: t, pub_date: REPORT_DATA.trade_date || "", source: "" }));
   const titlesHtml = sampleItems.map(it => {
     const dtTxt = (it.pub_date || REPORT_DATA.trade_date || "").slice(0, 10);
-    return `<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc((dtTxt ? '[' + dtTxt + '] ' : '') + it.title)}">
-      ${dtTxt ? `<span class="pill pill-gray" style="font-size:10px;padding:0 4px;margin-right:4px;">${esc(dtTxt)}</span>` : ''}${esc(it.title)}
+    const srcTag = it.source && OFFICIAL_POLICY_SOURCES.has(it.source)
+      ? `<span class="pill pill-blue" style="font-size:10px;padding:0 4px;margin-right:4px;">🏛️${esc(it.source)}</span>`
+      : (it.source ? `<span class="pill pill-gray" style="font-size:10px;padding:0 4px;margin-right:4px;">${esc(it.source)}</span>` : "");
+    return `<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc((dtTxt ? '[' + dtTxt + '] ' : '') + (it.source ? '【' + it.source + '】' : '') + it.title)}">
+      ${dtTxt ? `<span class="pill pill-gray" style="font-size:10px;padding:0 4px;margin-right:4px;">${esc(dtTxt.slice(5))}</span>` : ''}${srcTag}${esc(it.title)}
     </div>`;
   }).join("");
   const fundBadge = sig.has_strong_funding
@@ -2306,7 +2361,7 @@ function renderPolicySignalCard(sig) {
     </div>
     ${fundDetail}
     ${titlesHtml}
-    <div class="stock-list" style="margin-top:8px;">
+    <div class="stock-list" style="margin-top:8px;max-height:240px;overflow-y:auto;">
       ${chips || '<span style="font-size:11.5px;color:var(--text-muted);">当日暂无直接共振涨停股（可关注后续发酵）</span>'}
     </div>
   </div>`;
@@ -2346,6 +2401,7 @@ function renderPolicyTable() {
   const lv = document.getElementById("policyLevelFilter").value;
   const src = document.getElementById("policySourceFilter").value;
   const sec = document.getElementById("policySectorFilter").value;
+  const sk = (document.getElementById("policySortSelect") || {}).value || "capital_first";
   const rows = (REPORT_DATA.policy_items || []).filter(p => {
     if (GLOBAL_Q.active) {
       const hitPolicy = (p.matched_zt_codes || []).some(c => matchGlobalStock(c, (stockByCode[c] || {}).name || "")) ||
@@ -2354,6 +2410,7 @@ function renderPolicyTable() {
     }
     if (ff === "funding_all" && !p.has_state_funding) return false;
     if (ff === "funding_strong" && p.funding_level !== "💰强资金落地") return false;
+    if (ff === "official_only" && !OFFICIAL_POLICY_SOURCES.has(p.source)) return false;
     if (lv && p.level !== lv) return false;
     if (src && p.source !== src) return false;
     if (sec && !(p.mapped_sectors || []).includes(sec)) return false;
@@ -2362,6 +2419,24 @@ function renderPolicyTable() {
       if (!hay.includes(q)) return false;
     }
     return true;
+  });
+  const lvlRank = { "S级·高层定调": 0, "A级·部委政策": 1, "B级·产业催化": 2 };
+  rows.sort((a, b) => {
+    const oa = OFFICIAL_POLICY_SOURCES.has(a.source) ? 0 : 1;
+    const ob = OFFICIAL_POLICY_SOURCES.has(b.source) ? 0 : 1;
+    const fa = a.funding_level === "💰强资金落地" ? 0 : (a.has_state_funding ? 1 : 2);
+    const fb = b.funding_level === "💰强资金落地" ? 0 : (b.has_state_funding ? 1 : 2);
+    if (sk === "date_desc") {
+      return String(b.pub_date || "").localeCompare(String(a.pub_date || "")) || (fa - fb) || (oa - ob);
+    }
+    if (sk === "zt_resonance") {
+      return ((b.matched_zt_codes || []).length - (a.matched_zt_codes || []).length) || (fa - fb) || (oa - ob);
+    }
+    if (sk === "official_first") {
+      return (oa - ob) || ((lvlRank[a.level] ?? 9) - (lvlRank[b.level] ?? 9)) || (fa - fb) || String(b.pub_date || "").localeCompare(String(a.pub_date || ""));
+    }
+    // Default: capital_first (concrete state funding -> official authoritative source -> level -> scale -> date)
+    return (fa - fb) || (oa - ob) || ((lvlRank[a.level] ?? 9) - (lvlRank[b.level] ?? 9)) || (Number(b.funding_amount_max_yi || 0) - Number(a.funding_amount_max_yi || 0)) || String(b.pub_date || "").localeCompare(String(a.pub_date || ""));
   });
   document.getElementById("policyFilterCount").textContent = `显示 ${rows.length} / ${(REPORT_DATA.policy_items||[]).length} 条`;
   document.getElementById("policyTbody").innerHTML = rows.map(p => {
@@ -2385,7 +2460,7 @@ function renderPolicyTable() {
       <td class="center">
         <div>${policyLevelPill(p.level)}</div>
         ${p.has_state_funding ? `<div style="margin-top:3px;">${policyFundingPill(p.funding_level)}</div>` : ''}
-        <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${esc(p.source)}</div>
+        <div style="margin-top:4px;">${policySourceBadge(p.source)}</div>
       </td>
       <td class="center" style="font-size:11.5px;white-space:nowrap;">
         <span class="pill pill-gray" style="font-size:10.5px;">📅 ${esc(p.pub_date || REPORT_DATA.trade_date)}</span>
@@ -2400,7 +2475,7 @@ function renderPolicyTable() {
     </tr>`;
   }).join("");
 }
-["policySearch", "policyFundingFilter", "policyLevelFilter", "policySourceFilter", "policySectorFilter"].forEach(id => {
+["policySearch", "policyFundingFilter", "policyLevelFilter", "policySourceFilter", "policySectorFilter", "policySortSelect"].forEach(id => {
   const el = document.getElementById(id);
   if (el) {
     el.addEventListener("input", renderPolicyTable);
@@ -2458,29 +2533,34 @@ function renderNationalTeamRadar() {
     });
   }).join("");
 
+  // 1A. Huijin/Guoxin broad-ETF real-money sweep banner inside top ETF section (#ntBroadEtfBanner)
+  const broadBanner = document.getElementById("ntBroadEtfBanner");
+  if (broadBanner) {
+    if (GLOBAL_Q.active || !eg.enabled) {
+      broadBanner.innerHTML = "";
+    } else {
+      const topBroadChips = (eg.core_inflows || []).slice(0, 4).map(x =>
+        `<span class="pill pill-up" style="font-size:11px;">${esc(x.name)} ${fmtFlow(x.net_inflow_yi)} (${fmtPct(x.pct_chg)})</span>`
+      ).join(" ");
+      broadBanner.innerHTML = `<div style="padding:8px 12px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <strong style="font-size:12.5px;">🛡️ 中央汇金 / 国新 · 宽基与央企ETF扫货信号：</strong>
+          <span class="pill ${etfSigCls}">${esc(eg.signal_label || '宽基申赎监测')}</span>
+          <span class="pill ${eg.broad_net_yi >= 0 ? 'pill-up' : 'pill-amber'}" style="font-size:11px;">宽基ETF合计净申赎 ${fmtFlow(eg.broad_net_yi)}</span>
+          ${etfSummaryPills}
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;">${topBroadChips}</div>
+      </div>`;
+    }
+  }
+
+  // 1B. Bottom Heavyweight Guard cards (#ntGuardGrid inside bottom #bigMoneyRadarPanel)
   const guardGrid = document.getElementById("ntGuardGrid");
   if (guardGrid) {
     guardGrid.innerHTML = `
-      ${GLOBAL_Q.active ? '' : `<div class="theme-card">
+      <div class="theme-card" style="grid-column:1/-1;">
         <div class="theme-head">
-          <div class="theme-name">🛡️ 中央汇金 / 国新 · 宽基与央企ETF扫货监测</div>
-          <span class="pill ${etfSigCls}">${esc(eg.signal_label || '宽基申赎监测')}</span>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
-          <span class="pill pill-blue" style="font-size:11px;">📅 ${esc(eg.prev_date || '')} → ${esc(eg.trade_date || nt.trade_date)}</span>
-          <span class="pill ${eg.broad_net_yi >= 0 ? 'pill-up' : 'pill-amber'}" style="font-size:11px;">宽基ETF合计 ${fmtFlow(eg.broad_net_yi)}</span>
-          ${etfSummaryPills}
-        </div>
-        <div class="table-wrap">
-          <table style="font-size:11.5px;">
-            <thead><tr><th>核心宽基 / 央企ETF</th><th class="num">涨跌</th><th class="num">净申购</th><th class="num">份额变动</th></tr></thead>
-            <tbody>${etfRowsHtml}</tbody>
-          </table>
-        </div>
-      </div>`}
-      <div class="theme-card"${GLOBAL_Q.active ? ' style="grid-column:1/-1;"' : ''}>
-        <div class="theme-head">
-          <div class="theme-name">🏦 国有六大行 / 国资险资 / 中字头 · 大权重护盘阵地</div>
+          <div class="theme-name">🏦 国有六大行 / 国资险资 / 中字头 · 大权重护盘阵地（14只核心护盘篮子）</div>
           <span class="pill ${wSigCls}">${esc(wg.signal_label || '权重阵地监测')}</span>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
@@ -2489,7 +2569,7 @@ function renderNationalTeamRadar() {
           <span class="pill ${wg.bank_avg_pct >= 0 ? 'pill-up' : 'pill-gray'}" style="font-size:11px;">六大行均涨${fmtPct(wg.bank_avg_pct||0)} · 主力${fmtFlow(wg.bank_main_yi||0)}</span>
           <span class="pill ${wg.main_net_yi >= 0 ? 'pill-up' : 'pill-amber'}" style="font-size:11px;">全组主力${fmtFlow(wg.main_net_yi||0)}</span>
         </div>
-        <div class="stock-list" style="max-height:310px;overflow-y:auto;">${guardCardsHtml || '<span style="font-size:12px;color:var(--text-muted);">当前检索股票不在 14 只国家队核心权重护盘篮子中</span>'}</div>
+        <div class="stock-grid stock-list" style="display:grid;max-height:260px;overflow-y:auto;">${guardCardsHtml || '<span style="font-size:12px;color:var(--text-muted);">当前检索股票不在 14 只国家队核心权重护盘篮子中</span>'}</div>
       </div>
     `;
   }
