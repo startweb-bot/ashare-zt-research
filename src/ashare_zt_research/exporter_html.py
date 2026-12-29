@@ -1203,9 +1203,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <!-- TAB 1.5: National Policy Radar (Ordered strictly by Capital Impact & Official Authority; Weight-Guard placed at bottom) -->
   <section id="tab-policy-tab" class="hidden">
-    <!-- 1. Concrete State Fiscal & Capital Investment (Top Priority) -->
+    <!-- 1. Concrete State Fiscal & Capital Investment (Top Priority, sorted newest date first) -->
     <div class="panel" id="policyFundingPanel">
-      <div class="panel-title">💰 国家真金白银资金投入重点监测（超长期特别国债 / 专项债 / 财政补贴贴息 / 央行再贷款·互换便利 / 国家大基金与央企产业基金）<small id="policyFundingMeta">直连国务院/中国政府网、财政部、国家发改委、央行、证监会、国资委、统计局及大行公告 ｜ 共捕获 {{ sentiment.policy_funding_count }} 条资金政策（强资金落地 {{ sentiment.policy_strong_funding_count }} 条）</small></div>
+      <div class="panel-title">
+        <div>💰 国家真金白银资金投入重点监测（超长期特别国债 / 专项债 / 财政补贴贴息 / 央行再贷款·互换便利 / 国家大基金与央企产业基金）<small id="policyFundingMeta" style="display:block;margin-top:2px;">直连国务院/中国政府网、财政部、国家发改委、央行、证监会、国资委、统计局及大行公告 ｜ 共捕获 {{ sentiment.policy_funding_count }} 条资金政策（强资金落地 {{ sentiment.policy_strong_funding_count }} 条 ｜ 按最新时间从前到后排列）</small></div>
+        <button type="button" class="card-action-btn hidden" id="policyFundingExpandBtn"></button>
+      </div>
       <div class="theme-grid" id="policyFundingGrid"></div>
     </div>
 
@@ -1359,10 +1362,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         </select>
         <select id="policySectorFilter"><option value="">全部映射板块</option></select>
         <select id="policySortSelect">
-          <option value="capital_first">💰 资金投入 &amp; 官方权威优先（默认）</option>
+          <option value="date_desc">🕒 最新日期优先 · 同日资金与官方置顶（默认）</option>
+          <option value="capital_first">💰 资金投入强度优先（跨日期）</option>
           <option value="official_first">🏛️ 官方一手信源 &amp; 级别优先</option>
           <option value="zt_resonance">🔥 当日共振涨停股最多优先 (↓)</option>
-          <option value="date_desc">🕒 发布时间最新优先 (↓)</option>
         </select>
         <span id="policyFilterCount" style="color:var(--text-muted);font-size:12.5px;"></span>
       </div>
@@ -2268,11 +2271,23 @@ function policySourceBadge(src) {
   return `<span style="font-size:11px;color:var(--text-muted);">${esc(s)}</span>`;
 }
 
+let policyFundingExpanded = false;
+
+function policyDayKey(pubDate) {
+  return String(pubDate || "").trim().slice(0, 10);
+}
+
 function renderPolicyFundingCards() {
   const grid = document.getElementById("policyFundingGrid");
+  const expBtn = document.getElementById("policyFundingExpandBtn");
   if (!grid) return;
   let fItems = (REPORT_DATA.policy_items || []).filter(p => p.has_state_funding);
+  // Sort strictly by latest date (YYYY-MM-DD) first so older dates always stay behind;
+  // within the same date, prioritize strong funding -> official .gov.cn source -> scale -> ZT resonance -> exact timestamp
   fItems.sort((a, b) => {
+    const da = policyDayKey(a.pub_date);
+    const db = policyDayKey(b.pub_date);
+    if (db !== da) return db.localeCompare(da);
     const fa = a.funding_level === "💰强资金落地" ? 0 : 1;
     const fb = b.funding_level === "💰强资金落地" ? 0 : 1;
     if (fa !== fb) return fa - fb;
@@ -2291,10 +2306,24 @@ function renderPolicyFundingCards() {
     );
   }
   if (!fItems.length) {
+    if (expBtn) expBtn.classList.add("hidden");
     grid.innerHTML = `<div class="theme-card" style="grid-column:1/-1;"><div style="font-size:12px;color:var(--text-muted);">${GLOBAL_Q.active ? '当前检索股票暂无关联的国家资金投入政策条目。' : '当期政策以方向定调与行业监管为主，暂未监测到新增明确财政拨款/特别国债/国资基金等大额国家资金投入公告。'}</div></div>`;
     return;
   }
-  const showFItems = GLOBAL_Q.active ? fItems : fItems.slice(0, 12);
+  const defaultLimit = 12;
+  if (expBtn) {
+    if (!GLOBAL_Q.active && fItems.length > defaultLimit) {
+      expBtn.classList.remove("hidden");
+      expBtn.textContent = policyFundingExpanded ? `收起早期条目（仅看最新 ${defaultLimit} 条）` : `展开全部 ${fItems.length} 条资金政策（按时间先后）`;
+      expBtn.onclick = () => {
+        policyFundingExpanded = !policyFundingExpanded;
+        renderPolicyFundingCards();
+      };
+    } else {
+      expBtn.classList.add("hidden");
+    }
+  }
+  const showFItems = (GLOBAL_Q.active || policyFundingExpanded) ? fItems : fItems.slice(0, defaultLimit);
   grid.innerHTML = showFItems.map(p => {
     const titleHtml = p.url
       ? `<a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:var(--blue);font-weight:700;text-decoration:none;font-size:13px;">${esc(p.title)} ↗</a>`
@@ -2409,7 +2438,7 @@ function renderPolicyTable() {
   const lv = document.getElementById("policyLevelFilter").value;
   const src = document.getElementById("policySourceFilter").value;
   const sec = document.getElementById("policySectorFilter").value;
-  const sk = (document.getElementById("policySortSelect") || {}).value || "capital_first";
+  const sk = (document.getElementById("policySortSelect") || {}).value || "date_desc";
   const rows = (REPORT_DATA.policy_items || []).filter(p => {
     if (GLOBAL_Q.active) {
       const hitPolicy = (p.matched_zt_codes || []).some(c => matchGlobalStock(c, (stockByCode[c] || {}).name || "")) ||
@@ -2434,17 +2463,19 @@ function renderPolicyTable() {
     const ob = OFFICIAL_POLICY_SOURCES.has(b.source) ? 0 : 1;
     const fa = a.funding_level === "💰强资金落地" ? 0 : (a.has_state_funding ? 1 : 2);
     const fb = b.funding_level === "💰强资金落地" ? 0 : (b.has_state_funding ? 1 : 2);
+    const da = policyDayKey(a.pub_date);
+    const db = policyDayKey(b.pub_date);
     if (sk === "date_desc") {
-      return String(b.pub_date || "").localeCompare(String(a.pub_date || "")) || (fa - fb) || (oa - ob);
+      return db.localeCompare(da) || (fa - fb) || (oa - ob) || ((lvlRank[a.level] ?? 9) - (lvlRank[b.level] ?? 9)) || String(b.pub_date || "").localeCompare(String(a.pub_date || ""));
     }
     if (sk === "zt_resonance") {
-      return ((b.matched_zt_codes || []).length - (a.matched_zt_codes || []).length) || (fa - fb) || (oa - ob);
+      return ((b.matched_zt_codes || []).length - (a.matched_zt_codes || []).length) || db.localeCompare(da) || (fa - fb) || (oa - ob);
     }
     if (sk === "official_first") {
-      return (oa - ob) || ((lvlRank[a.level] ?? 9) - (lvlRank[b.level] ?? 9)) || (fa - fb) || String(b.pub_date || "").localeCompare(String(a.pub_date || ""));
+      return (oa - ob) || db.localeCompare(da) || ((lvlRank[a.level] ?? 9) - (lvlRank[b.level] ?? 9)) || (fa - fb);
     }
-    // Default: capital_first (concrete state funding -> official authoritative source -> level -> scale -> date)
-    return (fa - fb) || (oa - ob) || ((lvlRank[a.level] ?? 9) - (lvlRank[b.level] ?? 9)) || (Number(b.funding_amount_max_yi || 0) - Number(a.funding_amount_max_yi || 0)) || String(b.pub_date || "").localeCompare(String(a.pub_date || ""));
+    // capital_first (concrete state funding -> latest date -> official authoritative source -> level -> scale)
+    return (fa - fb) || db.localeCompare(da) || (oa - ob) || ((lvlRank[a.level] ?? 9) - (lvlRank[b.level] ?? 9)) || (Number(b.funding_amount_max_yi || 0) - Number(a.funding_amount_max_yi || 0));
   });
   document.getElementById("policyFilterCount").textContent = `显示 ${rows.length} / ${(REPORT_DATA.policy_items||[]).length} 条`;
   document.getElementById("policyTbody").innerHTML = rows.map(p => {

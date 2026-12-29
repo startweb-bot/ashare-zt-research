@@ -796,7 +796,15 @@ def build_policy_radar(
         clean_content = str(content or "").strip().replace("\n", " ")
         if not clean_title or len(clean_title) < 6:
             return
-        dedup_key = clean_title[:24]
+        s_dedup = re.sub(r"[《》“”\"'、，。：；！？\s（）()【】\[\]]", "", clean_title)
+        s_dedup = (
+            s_dedup.replace("国家发展改革委", "发改委")
+            .replace("国家发改委", "发改委")
+            .replace("有关负责同志", "")
+            .replace("有关负责人", "")
+            .replace("有关部门负责人", "")
+        )
+        dedup_key = s_dedup[:22]
         if dedup_key in seen_titles:
             return
 
@@ -835,14 +843,19 @@ def build_policy_radar(
             )
         )
 
-    # 1. CCTV Xinwen Lianbo
-    for r in cctv_rows:
-        d = str(r.get("date", "")).strip()
-        if len(d) == 8 and d.isdigit():
-            d = f"{d[:4]}-{d[4:6]}-{d[6:8]}"
-        _add_candidate(r.get("title", ""), r.get("content", ""), "新闻联播", d)
+    def _norm_dedup_key(t: str) -> str:
+        s = re.sub(r"[《》“”\"'、，。：；！？\s（）()【】\[\]]", "", t)
+        s = (
+            s.replace("国家发展改革委", "发改委")
+            .replace("国家发改委", "发改委")
+            .replace("有关负责同志", "")
+            .replace("有关负责人", "")
+            .replace("有关部门负责人", "")
+        )
+        return s[:22]
 
-    # 2. Official gov.cn policies
+    # Process authoritative official sources FIRST so media reposts are automatically deduplicated away
+    # 1. Official gov.cn & central ministry portals
     for r in gov_rows:
         _add_candidate(
             r.get("title", ""),
@@ -852,8 +865,19 @@ def build_policy_radar(
             r.get("url", ""),
         )
 
-    # 3. CLS & Eastmoney policy flashes
-    for r in flash_rows:
+    # 2. CCTV Xinwen Lianbo
+    for r in cctv_rows:
+        d = str(r.get("date", "")).strip()
+        if len(d) == 8 and d.isdigit():
+            d = f"{d[:4]}-{d[4:6]}-{d[6:8]}"
+        _add_candidate(r.get("title", ""), r.get("content", ""), "新闻联播", d)
+
+    # 3. State-giant statutory announcements first, then CLS/Eastmoney/THS flashes
+    ordered_flashes = sorted(
+        flash_rows,
+        key=lambda r: 0 if r.get("source") == "国家队/大行公告" else 1,
+    )
+    for r in ordered_flashes:
         _add_candidate(
             r.get("title", ""),
             r.get("content", ""),
@@ -880,9 +904,12 @@ def build_policy_radar(
     }
     funding_order = {"💰强资金落地": 0, "💵政策资金支持": 1, "": 2}
 
-    def _item_priority_key(x: PolicyItem) -> tuple[Any, ...]:
+    def _date_day_num(dt_str: str) -> int:
+        digits = re.sub(r"\D", "", str(dt_str or "")[:10])
+        return int(digits[:8]) if len(digits) >= 8 else 0
+
+    def _selection_priority_key(x: PolicyItem) -> tuple[Any, ...]:
         is_official = 0 if x.source in OFFICIAL_AUTHORITATIVE_SOURCES else 1
-        # Tier 0: Strong state funding; Tier 1: Policy funding support; Tier 2: Official S/A policy; Tier 3: Media flashes
         if x.funding_level == "💰强资金落地":
             tier = 0
         elif x.funding_level == "💵政策资金支持":
@@ -894,14 +921,26 @@ def build_policy_radar(
         return (
             tier,
             is_official,
+            -_date_day_num(x.pub_date),
+            LEVEL_ORDER.get(x.level, 9),
+            -round(float(x.funding_amount_max_yi or 0.0), 2),
+            source_order.get(x.source, 15),
+        )
+
+    def _chronological_display_key(x: PolicyItem) -> tuple[Any, ...]:
+        """Primary sort by latest publication date (YYYY-MM-DD desc); within same day prioritize funding & official authority."""
+        is_official = 0 if x.source in OFFICIAL_AUTHORITATIVE_SOURCES else 1
+        return (
+            -_date_day_num(x.pub_date),
+            funding_order.get(x.funding_level, 2),
+            is_official,
             LEVEL_ORDER.get(x.level, 9),
             -round(float(x.funding_amount_max_yi or 0.0), 2),
             -len(x.matched_zt_codes or []),
             source_order.get(x.source, 15),
         )
 
-    raw_items.sort(key=lambda x: x.pub_date, reverse=True)
-    raw_items.sort(key=_item_priority_key)
+    raw_items.sort(key=_selection_priority_key)
 
     # Keep top 65 highest-signal policy items while preventing any single non-funding feed from crowding out other ministries
     funding_items = [x for x in raw_items if x.has_state_funding]
@@ -916,8 +955,8 @@ def build_policy_radar(
             official_non_funding.append(x)
     flash_non_funding = [x for x in raw_items if not x.has_state_funding and x.source not in OFFICIAL_AUTHORITATIVE_SOURCES][:12]
     items = (funding_items + official_non_funding + flash_non_funding)[:65]
-    items.sort(key=lambda x: x.pub_date, reverse=True)
-    items.sort(key=_item_priority_key)
+    # Final output ordered chronologically: newest date first, older dates placed behind
+    items.sort(key=_chronological_display_key)
 
     # Aggregate PolicySectorSignal (policy-to-sector resonance + funding summary)
     by_sector: dict[str, list[PolicyItem]] = defaultdict(list)
@@ -947,8 +986,11 @@ def build_policy_radar(
             key=_amt_key,
             reverse=True,
         )[:3]
-        # Prefer showing funding-backed policy titles first in sample_titles
-        ordered_p = sorted(plist, key=lambda p: (funding_order.get(p.funding_level, 2), LEVEL_ORDER.get(p.level, 9)))
+        # Prefer showing newest date first, then funding-backed official policy titles in sample_items
+        ordered_p = sorted(
+            plist,
+            key=lambda p: (-_date_day_num(p.pub_date), funding_order.get(p.funding_level, 2), LEVEL_ORDER.get(p.level, 9)),
+        )
         signals.append(
             PolicySectorSignal(
                 sector=sec,
