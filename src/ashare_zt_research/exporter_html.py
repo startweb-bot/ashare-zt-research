@@ -489,10 +489,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     #mktChartSvgWrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     #mktChartSvgWrap svg { min-width: 580px; }
 
-    /* When viewing sub-tabs on mobile, hide the 8-KPI overview wall so tab content appears immediately */
-    body.mob-subtab-active .kpi-grid { display: none !important; }
-    body.mob-subtab-active .mkt-panel { margin-bottom: 10px !important; }
-
+    /* Global search banner compact spacing on mobile */
     .global-search-banner { padding: 10px 11px; margin-bottom: 10px; }
 
     /* Compact 2x4 KPI grid */
@@ -541,7 +538,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     table[data-stock-col="2"] th:nth-child(2),
     table[data-stock-col="2"] td:nth-child(2):not([colspan]),
     table[data-stock-col="3"] th:nth-child(3),
-    table[data-stock-col="3"] td:nth-child(3):not([colspan]) {
+    table[data-stock-col="3"] td:nth-child(3):not([colspan]),
+    table[data-stock-col="4"] th:nth-child(4),
+    table[data-stock-col="4"] td:nth-child(4):not([colspan]) {
       position: sticky; left: 0; z-index: 2;
       background: var(--surface);
       width: 122px; min-width: 116px; max-width: 126px;
@@ -550,13 +549,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     table[data-stock-col="1"] td:nth-child(1) > div,
     table[data-stock-col="2"] td:nth-child(2) > div,
-    table[data-stock-col="3"] td:nth-child(3) > div {
+    table[data-stock-col="3"] td:nth-child(3) > div,
+    table[data-stock-col="4"] td:nth-child(4) > div {
       max-width: 100%; overflow: hidden; text-overflow: ellipsis;
       flex-wrap: wrap !important; white-space: normal !important;
     }
     table[data-stock-col="1"] th:nth-child(1),
     table[data-stock-col="2"] th:nth-child(2),
-    table[data-stock-col="3"] th:nth-child(3) {
+    table[data-stock-col="3"] th:nth-child(3),
+    table[data-stock-col="4"] th:nth-child(4) {
       z-index: 4; background: var(--surface-2);
     }
     tbody tr:hover td:not([colspan]) { background: var(--blue-soft); }
@@ -640,91 +641,91 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <!-- Global Stock Search Hit Banner -->
   <div id="globalSearchBanner" class="global-search-banner hidden"></div>
 
-  <!-- Market Benchmark Strip + Interactive Intraday Index & Volume-Surge Chart -->
-  {% if market_overview.indices %}
-  <div class="panel mkt-panel" style="padding:12px 16px;margin-bottom:14px;">
-    <div class="mkt-strip-head">
-      <div class="mkt-idx-grid">
-        {% for ix in market_overview.indices %}
-        <div class="mkt-idx-item">
-          <span style="font-size:12.5px;color:var(--text-muted);font-weight:600;">{{ ix.name }}</span>
-          <div class="mkt-idx-nums" style="display:inline-flex;align-items:baseline;gap:5px;">
-            <strong style="font-size:15px;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%.2f"|format(ix.close) }}</strong>
-            <span style="font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%+.2f"|format(ix.pct_chg) }}%</span>
-          </div>
-        </div>
-        {% endfor %}
-      </div>
-      <div class="mkt-turnover-row">
-        {% if market_overview.total_market_amount > 0 %}
-        <div style="font-size:12.5px;color:var(--text-muted);">
-          沪深总成交 <strong style="color:var(--text);font-size:14px;">{{ market_amount_str }}</strong>
-          <span class="{{ 'c-up' if market_overview.amount_delta >= 0 else 'c-down' }}" style="font-weight:600;margin-left:4px;">({{ market_delta_str }})</span>
-        </div>
-        {% endif %}
-        <button type="button" class="mkt-idx-btn" id="mktChartToggleBtn" style="display:none;">📉 收起趋势与放量图</button>
-      </div>
-    </div>
-    <div id="mktChartWrap" class="mkt-chart-wrap hidden">
-      <div class="mkt-insight-bar">
-        <div id="mktVolumeInsights" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"></div>
-        <div id="mktIdxSelector" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"></div>
-      </div>
-      <div class="mkt-svg-box">
-        <div id="mktChartLegend" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:11px;color:var(--text-muted);margin-bottom:4px;"></div>
-        <div id="mktChartSvgWrap" style="position:relative;"></div>
-        <div class="mkt-tooltip" id="mktTooltip"></div>
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-  <!-- KPI Strip -->
-  <div class="kpi-grid">
-    <div class="kpi-card">
-      <div class="kpi-label">涨停家数（非ST）</div>
-      <div class="kpi-val c-up">{{ sentiment.zt_count }}</div>
-      <div class="kpi-sub">连板 {{ sentiment.lianban_count }} 只 ｜ 首板 {{ sentiment.shouban_count }} 只</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">炸板数 / 封板率</div>
-      <div class="kpi-val {{ 'c-up' if sentiment.seal_rate_pct >= 65 else ('c-amber' if sentiment.seal_rate_pct >= 50 else 'c-down') }}">{{ sentiment.seal_rate_pct }}%</div>
-      <div class="kpi-sub">炸板 {{ sentiment.zb_count }} 只 ｜ 触板总计 {{ sentiment.zt_count + sentiment.zb_count }} 只</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">跌停家数</div>
-      <div class="kpi-val {{ 'c-down' if sentiment.dt_count >= 20 else '' }}">{{ sentiment.dt_count }}</div>
-      <div class="kpi-sub">涨跌停比 {{ "%.2f"|format(sentiment.zt_count / (sentiment.dt_count if sentiment.dt_count else 1)) }}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">最高连板高度</div>
-      <div class="kpi-val c-up">{{ sentiment.max_consecutive_boards }}连板</div>
-      <div class="kpi-sub">连板晋级率 {{ sentiment.lianban_promotion_rate_pct }}%</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">昨日涨停今日均涨幅</div>
-      <div class="kpi-val {{ 'c-up' if sentiment.prev_zt_avg_pct >= 0 else 'c-down' }}">{{ "%+.2f"|format(sentiment.prev_zt_avg_pct) }}%</div>
-      <div class="kpi-sub">红盘率 {{ sentiment.prev_zt_red_rate_pct }}% ｜ 整体晋级率 {{ sentiment.promotion_rate_pct }}%</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">涨停总封单 / 总成交</div>
-      <div class="kpi-val c-blue">{{ total_seal_str }}</div>
-      <div class="kpi-sub">涨停池成交额合计 {{ total_turnover_str }}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">龙虎榜上榜 / 涨停上榜</div>
-      <div class="kpi-val c-amber">{{ sentiment.lhb_count }} / {{ sentiment.zt_on_lhb_count }}</div>
-      <div class="kpi-sub">上榜机构净买 {{ lhb_inst_net_str }}</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">涨停池主力净流入</div>
-      <div class="kpi-val {{ 'c-up' if sentiment.zt_main_net_total >= 0 else 'c-down' }}">{{ zt_main_net_str }}</div>
-      <div class="kpi-sub">特大单 {{ zt_super_net_str }} ｜ 净入 {{ sentiment.zt_pos_flow_count }}/{{ sentiment.zt_count }}只</div>
-    </div>
-  </div>
-
   <!-- TAB 1: Overview -->
   <section id="tab-overview">
+    <!-- Market Benchmark Strip + Interactive Intraday Index & Volume-Surge Chart (First Page Only) -->
+    {% if market_overview.indices %}
+    <div class="panel mkt-panel" style="padding:12px 16px;margin-bottom:14px;">
+      <div class="mkt-strip-head">
+        <div class="mkt-idx-grid">
+          {% for ix in market_overview.indices %}
+          <div class="mkt-idx-item">
+            <span style="font-size:12.5px;color:var(--text-muted);font-weight:600;">{{ ix.name }}</span>
+            <div class="mkt-idx-nums" style="display:inline-flex;align-items:baseline;gap:5px;">
+              <strong style="font-size:15px;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%.2f"|format(ix.close) }}</strong>
+              <span style="font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;" class="{{ 'c-up' if ix.pct_chg >= 0 else 'c-down' }}">{{ "%+.2f"|format(ix.pct_chg) }}%</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="mkt-turnover-row">
+          {% if market_overview.total_market_amount > 0 %}
+          <div style="font-size:12.5px;color:var(--text-muted);">
+            沪深总成交 <strong style="color:var(--text);font-size:14px;">{{ market_amount_str }}</strong>
+            <span class="{{ 'c-up' if market_overview.amount_delta >= 0 else 'c-down' }}" style="font-weight:600;margin-left:4px;">({{ market_delta_str }})</span>
+          </div>
+          {% endif %}
+          <button type="button" class="mkt-idx-btn" id="mktChartToggleBtn" style="display:none;">📉 收起趋势与放量图</button>
+        </div>
+      </div>
+      <div id="mktChartWrap" class="mkt-chart-wrap hidden">
+        <div class="mkt-insight-bar">
+          <div id="mktVolumeInsights" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"></div>
+          <div id="mktIdxSelector" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"></div>
+        </div>
+        <div class="mkt-svg-box">
+          <div id="mktChartLegend" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:11px;color:var(--text-muted);margin-bottom:4px;"></div>
+          <div id="mktChartSvgWrap" style="position:relative;"></div>
+          <div class="mkt-tooltip" id="mktTooltip"></div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- KPI Strip (First Page Only) -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">涨停家数（非ST）</div>
+        <div class="kpi-val c-up">{{ sentiment.zt_count }}</div>
+        <div class="kpi-sub">连板 {{ sentiment.lianban_count }} 只 ｜ 首板 {{ sentiment.shouban_count }} 只</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">炸板数 / 封板率</div>
+        <div class="kpi-val {{ 'c-up' if sentiment.seal_rate_pct >= 65 else ('c-amber' if sentiment.seal_rate_pct >= 50 else 'c-down') }}">{{ sentiment.seal_rate_pct }}%</div>
+        <div class="kpi-sub">炸板 {{ sentiment.zb_count }} 只 ｜ 触板总计 {{ sentiment.zt_count + sentiment.zb_count }} 只</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">跌停家数</div>
+        <div class="kpi-val {{ 'c-down' if sentiment.dt_count >= 20 else '' }}">{{ sentiment.dt_count }}</div>
+        <div class="kpi-sub">涨跌停比 {{ "%.2f"|format(sentiment.zt_count / (sentiment.dt_count if sentiment.dt_count else 1)) }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">最高连板高度</div>
+        <div class="kpi-val c-up">{{ sentiment.max_consecutive_boards }}连板</div>
+        <div class="kpi-sub">连板晋级率 {{ sentiment.lianban_promotion_rate_pct }}%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">昨日涨停今日均涨幅</div>
+        <div class="kpi-val {{ 'c-up' if sentiment.prev_zt_avg_pct >= 0 else 'c-down' }}">{{ "%+.2f"|format(sentiment.prev_zt_avg_pct) }}%</div>
+        <div class="kpi-sub">红盘率 {{ sentiment.prev_zt_red_rate_pct }}% ｜ 整体晋级率 {{ sentiment.promotion_rate_pct }}%</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">涨停总封单 / 总成交</div>
+        <div class="kpi-val c-blue">{{ total_seal_str }}</div>
+        <div class="kpi-sub">涨停池成交额合计 {{ total_turnover_str }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">龙虎榜上榜 / 涨停上榜</div>
+        <div class="kpi-val c-amber">{{ sentiment.lhb_count }} / {{ sentiment.zt_on_lhb_count }}</div>
+        <div class="kpi-sub">上榜机构净买 {{ lhb_inst_net_str }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">涨停池主力净流入</div>
+        <div class="kpi-val {{ 'c-up' if sentiment.zt_main_net_total >= 0 else 'c-down' }}">{{ zt_main_net_str }}</div>
+        <div class="kpi-sub">特大单 {{ zt_super_net_str }} ｜ 净入 {{ sentiment.zt_pos_flow_count }}/{{ sentiment.zt_count }}只</div>
+      </div>
+    </div>
+
     <div class="panel omni-panel" id="omniPicksPanel">
       <div class="panel-title">
         <div>🎯 全维多模块共振·核心严选池 <small id="omniMeta" style="display:block;margin-top:2px;">综合「高占比资金抢筹 × 四线/三线合一 × 弱市逆势抗跌 × 主线政策 × 龙虎榜机构游资 × 解禁异动排雷」跨模块交叉筛选</small></div>
@@ -6417,7 +6418,7 @@ function renderDetailIntradayChart(s) {
       const t = (th.textContent || "").trim();
       return t.startsWith("股票") || t.startsWith("代码") || t.startsWith("ETF名称");
     });
-    if (idx >= 0 && idx <= 2) {
+    if (idx >= 0 && idx <= 3) {
       tbl.dataset.stockCol = String(idx + 1);
     }
   });
