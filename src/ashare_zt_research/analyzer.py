@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from .anomaly import evaluate_anomaly_control
+from .capital_inflow import enrich_capital_inflow_dual_outlook
 from .fetcher import code_to_board_type, code_to_market, format_hhmmss, now_cst
 from .huatai import build_huatai_zhangle_radar
 from .ma_align import classify_four_tier_order_flow
@@ -1184,6 +1185,24 @@ def build_daily_report(
             )
         except Exception as exc:
             print(f"[warn] 华泰涨乐九转筹码与研报板块模块运行异常，已安全降级: {exc}")
+
+    if capital_inflow_raw and capital_inflow_raw.get("items"):
+        try:
+            enrich_capital_inflow_dual_outlook(
+                capital_inflow_raw,
+                fetcher=fetcher,
+                date_yyyymmdd=date_yyyymmdd,
+                zt_stocks=zt_stocks,
+                zb_stocks=zb_stocks,
+                prev_zt_stocks=prev_zt_stocks,
+                lhb_stocks=lhb_stocks,
+                market_ma_stocks=market_ma_stocks,
+                counter_trend_resisters=counter_trend_raw,
+                theme_clusters=theme_clusters,
+                policy_signals=policy_signals,
+            )
+        except Exception as exc:
+            print(f"[warn] 高占比资金抢筹次日双面研判(潜力vs砸盘风险)运行异常，已安全降级: {exc}")
 
     omni_picks = build_omni_resonance_picks(
         zt_stocks=zt_stocks,

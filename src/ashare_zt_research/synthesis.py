@@ -212,6 +212,11 @@ def build_omni_resonance_picks(
                 excluded_risk_count += 1
                 continue
 
+        if ci and ci.get("t1_verdict_code") == "high_dump_risk" and float(ci.get("t1_dump_risk_score") or 0.0) >= 48.0:
+            # Exclude severe T+1 bull-trap / dump-risk stocks (e.g. failed limit-up blow-outs or deep upper-shadow traps)
+            excluded_risk_count += 1
+            continue
+
         # 2. Multi-Dimension Evidence Collection & Scoring
         dims: list[str] = []
         tags: list[dict[str, str]] = []  # {text, tone: up/blue/purple/amber/gray}
@@ -244,6 +249,13 @@ def build_omni_resonance_picks(
             if pos_5d >= 3 and main_5d > main_net * 0.85:
                 score += 4.5
                 tags.append({"text": f"📈5日{pos_5d}天净入", "tone": "blue"})
+            if ci:
+                ci_v = str(ci.get("t1_verdict_code") or "")
+                if ci_v == "high_potential":
+                    score += 4.0
+                elif ci_v == "high_dump_risk":
+                    score -= 11.5
+                    tags.insert(0, {"text": "⚠️防次日兑现抛压", "tone": "amber"})
 
         # Dimension B: MA4 / MA3 Convergence & Breakout (四线/三线合一)
         ma_stage = (

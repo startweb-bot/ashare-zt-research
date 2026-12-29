@@ -1208,6 +1208,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "序号",
         "抢筹综合分",
         "抢筹分层",
+        "次日双面定性",
+        "次日潜力分",
+        "砸盘风险分",
         "属性分组",
         "代码",
         "名称",
@@ -1229,6 +1232,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "流通市值(亿)",
         "今日涨停",
         "叠加均线合一",
+        "次日上涨潜力依据",
+        "次日砸盘风险隐患",
         "双口径抢筹拆解说明",
     ]
     ws_ci.append(ci_headers)
@@ -1238,11 +1243,15 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         perm = "⚠️创业板(需权限)" if bt == "创业板" else ("⚠️科创板(需权限)" if bt == "科创板" else ("北交所(需权限)" if bt == "北交所" else "主板(可直接买卖)"))
         ind_str = x.get("industry", "") + (f"·{x.get('sub_industry')}" if x.get("sub_industry") else "")
         is_bc = bool(x.get("is_bluechip"))
+        v_code = str(x.get("t1_verdict_code") or "")
         ws_ci.append(
             [
                 i,
                 x.get("inflow_score", 0),
                 x.get("tier", ""),
+                x.get("t1_verdict_label", ""),
+                x.get("t1_potential_score", 0),
+                x.get("t1_dump_risk_score", 0),
                 "权重蓝筹(置底)" if is_bc else "高弹性标的",
                 x.get("code", ""),
                 x.get("name", ""),
@@ -1264,6 +1273,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 round(x.get("circulating_mv", 0) / 1e8, 2),
                 "涨停" if x.get("is_zt_today") else "",
                 x.get("ma_align_stage", ""),
+                x.get("t1_potential_summary", ""),
+                x.get("t1_dump_risk_summary", ""),
                 x.get("inflow_note", ""),
             ]
         )
@@ -1274,9 +1285,9 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (8, 9, 25) else "center",
+                horizontal="left" if c_i in (11, 12, 28, 29, 30) else "center",
                 vertical="center",
-                wrap_text=(c_i in (9, 25)),
+                wrap_text=(c_i in (12, 28, 29, 30)),
             )
         if x.get("tier") == "重金扫货·锁仓主升":
             ws_ci.cell(row=r_i, column=3).font = RED_FONT
@@ -1284,17 +1295,28 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         elif x.get("tier") == "潜伏吸筹·暗中建仓":
             ws_ci.cell(row=r_i, column=3).font = AMBER_FONT
             ws_ci.cell(row=r_i, column=3).fill = AMBER_BG
+        if v_code == "high_potential":
+            ws_ci.cell(row=r_i, column=4).font = RED_FONT
+            ws_ci.cell(row=r_i, column=4).fill = RED_BG
+            ws_ci.cell(row=r_i, column=5).font = RED_FONT
+        elif v_code == "high_dump_risk":
+            ws_ci.cell(row=r_i, column=4).font = GREEN_FONT
+            ws_ci.cell(row=r_i, column=4).fill = GREEN_BG
+            ws_ci.cell(row=r_i, column=6).font = GREEN_FONT
+        elif v_code == "potential_with_caution":
+            ws_ci.cell(row=r_i, column=4).font = AMBER_FONT
+            ws_ci.cell(row=r_i, column=4).fill = AMBER_BG
         if bt in ("创业板", "科创板"):
-            ws_ci.cell(row=r_i, column=7).font = AMBER_FONT
-            ws_ci.cell(row=r_i, column=7).fill = AMBER_BG
-        ws_ci.cell(row=r_i, column=10).font = RED_FONT if x.get("pct_chg", 0) >= 0 else GREEN_FONT
-        ws_ci.cell(row=r_i, column=12).font = RED_FONT
-        ws_ci.cell(row=r_i, column=14).font = RED_FONT
+            ws_ci.cell(row=r_i, column=10).font = AMBER_FONT
+            ws_ci.cell(row=r_i, column=10).fill = AMBER_BG
+        ws_ci.cell(row=r_i, column=13).font = RED_FONT if x.get("pct_chg", 0) >= 0 else GREEN_FONT
         ws_ci.cell(row=r_i, column=15).font = RED_FONT
+        ws_ci.cell(row=r_i, column=17).font = RED_FONT
+        ws_ci.cell(row=r_i, column=18).font = RED_FONT
 
-    ws_ci.freeze_panes = "G2"
+    ws_ci.freeze_panes = "J2"
     ws_ci.auto_filter.ref = f"A1:{get_column_letter(len(ci_headers))}{ws_ci.max_row}"
-    _apply_table_widths(ws_ci, [6, 11, 18, 14, 10, 12, 16, 18, 26, 11, 10, 14, 13, 13, 15, 14, 14, 12, 11, 11, 10, 13, 9, 15, 52])
+    _apply_table_widths(ws_ci, [6, 11, 18, 16, 11, 11, 14, 10, 12, 16, 18, 26, 11, 10, 14, 13, 13, 15, 14, 14, 12, 11, 11, 10, 13, 9, 15, 44, 46, 50])
 
     # ------------------------------------------------------------------
     # Sheet 15: 全维多模块共振严选 (跨全模块交叉验证核心标的)
