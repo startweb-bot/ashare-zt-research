@@ -9,7 +9,254 @@ Distinguishes two actionable states for both 4-line and 3-line moving-average co
 
 from __future__ import annotations
 
+import statistics
 from typing import Any
+
+
+def classify_four_tier_order_flow(
+    super_net: float,
+    large_net: float,
+    mid_net: float,
+    small_net: float,
+    turnover_amount: float = 0.0,
+) -> dict[str, Any]:
+    """Classify Zhangle-style 4-tier order structure (超大单 / 大单 / 中单 / 小单散户)."""
+    main_net = float(super_net or 0.0) + float(large_net or 0.0)
+    amt = float(turnover_amount or 0.0)
+    s_pct = round(super_net / amt * 100.0, 2) if amt > 0 else 0.0
+    l_pct = round(large_net / amt * 100.0, 2) if amt > 0 else 0.0
+    m_pct = round(mid_net / amt * 100.0, 2) if amt > 0 else 0.0
+    sm_pct = round(small_net / amt * 100.0, 2) if amt > 0 else 0.0
+
+    if main_net >= 1.5e7 and super_net >= main_net * 0.60 and small_net <= 0:
+        tag = "🐋超大单主导扫货"
+    elif super_net > 5e6 and large_net > 5e6 and main_net >= 1.5e7:
+        tag = "🤝超/大单合力抢筹"
+    elif main_net >= 1.0e7 and large_net > super_net:
+        tag = "📈大单主买吸筹"
+    elif main_net > 0 and super_net <= -1.0e7:
+        tag = "⚠️大单护盘·超大单出"
+    elif main_net <= -1.5e7 and small_net >= 1.2e7:
+        tag = "🚨主力出·小单散户接"
+    elif main_net <= -1.5e7:
+        tag = "📉超/大单同步流出"
+    else:
+        tag = "⚖️四档多空均衡"
+
+    return {
+        "super_net_pct": max(-99.0, min(99.0, s_pct)),
+        "large_net_pct": max(-99.0, min(99.0, l_pct)),
+        "mid_net_pct": max(-99.0, min(99.0, m_pct)),
+        "small_net_pct": max(-99.0, min(99.0, sm_pct)),
+        "order_split_tag": tag,
+    }
+
+
+def evaluate_td9_and_chip_peak(
+    rows: list[list[Any]],
+    today_turnover_rate: float = 0.0,
+) -> dict[str, Any]:
+    """Compute Zhangle-style 神奇九转 (TD Sequential 1~9) & CYQ 筹码峰分布 from daily OHLCV rows.
+
+    Each row is [date, open, close, high, low, volume, ...].
+    - `td9_count`: +1..+9 for 红1~红9 (rising sequence C_t > C_{t-4}), -1..-9 for 绿1~绿9 (C_t < C_{t-4}).
+    - CYQ chip distribution uses triangular intraday price density with turnover-calibrated decay.
+    """
+    empty: dict[str, Any] = {
+        "td9_count": 0,
+        "td9_dir": "",
+        "td9_label": "",
+        "winner_pct": 0.0,
+        "chip_avg_cost": 0.0,
+        "chip_conc_90_pct": 0.0,
+        "chip_peak_price": 0.0,
+        "chip_peak_tag": "",
+    }
+    n = len(rows)
+    if n < 6:
+        return empty
+
+    closes = [float(r[2]) for r in rows]
+    highs = [float(r[3]) for r in rows]
+    lows = [float(r[4]) for r in rows]
+    vols = [float(r[5]) if len(r) > 5 and r[5] not in ("", None) else 0.0 for r in rows]
+
+    # 1. 神奇九转 (TD Sequential Setup 1..9)
+    up_cnt = 0
+    dn_cnt = 0
+    for i in range(4, n):
+        if closes[i] > closes[i - 4]:
+            up_cnt = 1 if up_cnt >= 9 else (up_cnt + 1)
+            dn_cnt = 0
+        elif closes[i] < closes[i - 4]:
+            dn_cnt = 1 if dn_cnt >= 9 else (dn_cnt + 1)
+            up_cnt = 0
+        else:
+            up_cnt = 0
+            dn_cnt = 0
+
+    td9_count = up_cnt if up_cnt > 0 else (-dn_cnt if dn_cnt > 0 else 0)
+    td9_dir = "up" if up_cnt > 0 else ("down" if dn_cnt > 0 else "")
+    td9_label = ""
+    if up_cnt == 9:
+        td9_label = "🔥红9·九转高点预警"
+    elif up_cnt in (7, 8):
+        td9_label = f"⚠️红{up_cnt}·临近九转"
+    elif dn_cnt == 9:
+        td9_label = "💎绿9·九转企稳抄底"
+    elif dn_cnt in (7, 8):
+        td9_label = f"🌱绿{dn_cnt}·下跌衰竭"
+    elif up_cnt >= 5:
+        td9_label = f"红{up_cnt}"
+    elif dn_cnt >= 5:
+        td9_label = f"绿{dn_cnt}"
+
+    # 2. CYQ 筹码峰分布 (Triangular intraday price distribution + turnover decay)
+    win_rows = min(n, 150)
+    s_idx = n - win_rows
+    w_closes = closes[s_idx:]
+    w_highs = highs[s_idx:]
+    w_lows = lows[s_idx:]
+    w_vols = vols[s_idx:]
+    cur_close = w_closes[-1]
+    if cur_close <= 0:
+        return {**empty, "td9_count": td9_count, "td9_dir": td9_dir, "td9_label": td9_label}
+
+    p_min = min(x for x in w_lows if x > 0) * 0.995
+    p_max = max(w_highs) * 1.005
+    if p_max <= p_min + 1e-4:
+        return {
+            "td9_count": td9_count,
+            "td9_dir": td9_dir,
+            "td9_label": td9_label,
+            "winner_pct": 100.0,
+            "chip_avg_cost": round(cur_close, 2),
+            "chip_conc_90_pct": 2.0,
+            "chip_peak_price": round(cur_close, 2),
+            "chip_peak_tag": "🔒筹码单峰锁仓",
+        }
+
+    # Calibrate daily turnover fraction (0.3% .. 65%)
+    pos_vols = [v for v in w_vols if v > 0]
+    if today_turnover_rate > 0.05 and w_vols[-1] > 0:
+        vol_to_tr = (today_turnover_rate / 100.0) / w_vols[-1]
+    elif pos_vols:
+        med_v = statistics.median(pos_vols)
+        vol_to_tr = 0.032 / max(1.0, med_v)
+    else:
+        vol_to_tr = 0.0
+
+    bins = 72
+    step = (p_max - p_min) / (bins - 1)
+    grid = [p_min + k * step for k in range(bins)]
+    hist = [0.0] * bins
+
+    # Seed initial cost around first bar's typical price
+    init_typ = (w_highs[0] + w_lows[0] + 2.0 * w_closes[0]) / 4.0
+    init_k = max(0, min(bins - 1, int(round((init_typ - p_min) / step))))
+    hist[init_k] = 1.0
+
+    for t_i in range(len(w_closes)):
+        hi_t = max(w_highs[t_i], w_closes[t_i])
+        lo_t = min(w_lows[t_i], w_closes[t_i])
+        cl_t = w_closes[t_i]
+        tr_t = max(0.003, min(0.65, w_vols[t_i] * vol_to_tr)) if vol_to_tr > 0 else 0.03
+        keep = 1.0 - tr_t
+        for k in range(bins):
+            hist[k] *= keep
+
+        if hi_t - lo_t < step * 0.6:
+            k_c = max(0, min(bins - 1, int(round((cl_t - p_min) / step))))
+            hist[k_c] += tr_t
+        else:
+            typ = max(lo_t, min(hi_t, (hi_t + lo_t + 2.0 * cl_t) / 4.0))
+            k0 = max(0, int((lo_t - p_min) / step))
+            k1 = min(bins - 1, int(round((hi_t - p_min) / step)) + 1)
+            weights: list[tuple[int, float]] = []
+            w_sum = 0.0
+            left_span = max(step * 0.5, typ - lo_t)
+            right_span = max(step * 0.5, hi_t - typ)
+            for k in range(k0, k1 + 1):
+                pk = grid[k]
+                if pk < lo_t - step * 0.5 or pk > hi_t + step * 0.5:
+                    continue
+                if pk <= typ:
+                    w = max(0.05, 1.0 - (typ - pk) / left_span)
+                else:
+                    w = max(0.05, 1.0 - (pk - typ) / right_span)
+                weights.append((k, w))
+                w_sum += w
+            if w_sum > 0:
+                factor = tr_t / w_sum
+                for k, w in weights:
+                    hist[k] += w * factor
+            else:
+                k_c = max(0, min(bins - 1, int(round((cl_t - p_min) / step))))
+                hist[k_c] += tr_t
+
+    tot_mass = sum(hist)
+    if tot_mass <= 0:
+        return {**empty, "td9_count": td9_count, "td9_dir": td9_dir, "td9_label": td9_label}
+    hist = [x / tot_mass for x in hist]
+
+    winner_pct = round(min(100.0, max(0.0, sum(hist[k] for k in range(bins) if grid[k] <= cur_close * 1.001) * 100.0)), 1)
+    avg_cost = sum(grid[k] * hist[k] for k in range(bins))
+
+    # Percentiles P5 & P95 for 90% chip concentration: (P95 - P5) / (P95 + P5) * 100
+    cum = 0.0
+    p05 = grid[0]
+    p95 = grid[-1]
+    got05 = False
+    for k in range(bins):
+        cum += hist[k]
+        if not got05 and cum >= 0.05:
+            p05 = grid[k]
+            got05 = True
+        if cum >= 0.95:
+            p95 = grid[k]
+            break
+    conc_90 = round((p95 - p05) / max(0.01, p95 + p05) * 100.0, 2)
+
+    # Smoothed main chip peak price
+    best_k = 0
+    best_d = -1.0
+    for k in range(bins):
+        d_s = (
+            (hist[k - 1] if k > 0 else hist[k])
+            + 2.0 * hist[k]
+            + (hist[k + 1] if k + 1 < bins else hist[k])
+        )
+        if d_s > best_d:
+            best_d = d_s
+            best_k = k
+    peak_price = round(grid[best_k], 2)
+    cost_gap_pct = (cur_close - avg_cost) / avg_cost * 100.0 if avg_cost > 0 else 0.0
+
+    if conc_90 <= 13.5 and winner_pct >= 75.0 and -3.0 <= cost_gap_pct <= 20.0:
+        peak_tag = "⛰️低位单峰突破"
+    elif conc_90 <= 14.5 and winner_pct >= 85.0:
+        peak_tag = "🔒筹码单峰锁仓"
+    elif conc_90 <= 13.5 and winner_pct < 75.0:
+        peak_tag = "🧲低位筹码密集"
+    elif winner_pct >= 92.0 and cost_gap_pct > 20.0:
+        peak_tag = "🚀获利盘高控盘"
+    elif winner_pct <= 30.0:
+        peak_tag = "🧱上方套牢峰压制"
+    elif conc_90 >= 22.0:
+        peak_tag = "📊筹码双峰发散"
+    else:
+        peak_tag = "⚖️筹码换手均衡"
+
+    return {
+        "td9_count": td9_count,
+        "td9_dir": td9_dir,
+        "td9_label": td9_label,
+        "winner_pct": winner_pct,
+        "chip_avg_cost": round(avg_cost, 2),
+        "chip_conc_90_pct": conc_90,
+        "chip_peak_price": peak_price,
+        "chip_peak_tag": peak_tag,
+    }
 
 
 def _sma_series(closes: list[float], period: int) -> list[float | None]:
@@ -33,11 +280,12 @@ def _spread_pct(values: list[float]) -> float:
     return (hi - lo) / lo * 100.0
 
 
-def evaluate_ma_alignment(rows: list[list[Any]]) -> dict[str, Any]:
-    """Compute MA5/10/20/60 convergence & breakout metrics from daily OHLCV rows.
+def evaluate_ma_alignment(rows: list[list[Any]], today_turnover_rate: float = 0.0) -> dict[str, Any]:
+    """Compute MA5/10/20/60 convergence & breakout + TD9/CYQ chip metrics from daily OHLCV rows.
 
     Each row is [date, open, close, high, low, volume, ...].
     """
+    td_cyq = evaluate_td9_and_chip_peak(rows, today_turnover_rate=today_turnover_rate)
     empty: dict[str, Any] = {
         "ma5": 0.0,
         "ma10": 0.0,
@@ -56,6 +304,7 @@ def evaluate_ma_alignment(rows: list[list[Any]]) -> dict[str, Any]:
         "pierce_4_lines": False,
         "ma_align_stage": "未粘合",
         "ma_align_note": "",
+        **td_cyq,
     }
     n = len(rows)
     if n < 20:
@@ -210,12 +459,14 @@ def evaluate_ma_alignment(rows: list[list[Any]]) -> dict[str, Any]:
         "pierce_4_lines": pierce_4,
         "ma_align_stage": stage,
         "ma_align_note": note,
+        **td_cyq,
     }
 
 
 def evaluate_market_ma_candidate(
     rows: list[list[Any]],
     target_date_dash: str,
+    today_turnover_rate: float = 0.0,
 ) -> dict[str, Any] | None:
     """Evaluate a single A-share stock for full-market 四线合一 / 三线合一 screening.
 
@@ -240,7 +491,7 @@ def evaluate_market_ma_candidate(
     pct_chg = round((cur_close - prev_close) / prev_close * 100.0, 2)
     est_amount = round(cur_close * cur_vol * 100.0, 2)
 
-    res = evaluate_ma_alignment(rows)
+    res = evaluate_ma_alignment(rows, today_turnover_rate=today_turnover_rate)
     stage = res["ma_align_stage"]
     if stage == "未粘合":
         return None

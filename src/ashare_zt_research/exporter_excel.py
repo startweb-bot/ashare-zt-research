@@ -1446,5 +1446,103 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_ov.auto_filter.ref = f"A1:{get_column_letter(len(ov_headers))}{ws_ov.max_row}"
     _apply_table_widths(ws_ov, [6, 12, 12, 20, 20, 24, 10, 12, 14, 11, 12, 12, 12, 12, 12, 10, 15, 15, 14, 68])
 
+    # ------------------------------------------------------------------
+    # Sheet 17: 华泰涨乐九转筹码与研报板块 (神奇九转 + 筹码峰 + 四档资金拆分 + 华泰研报/板块)
+    # ------------------------------------------------------------------
+    ht = report.huatai_radar or {}
+    ws_ht = wb.create_sheet("华泰涨乐九转筹码与研报板块")
+    ht_headers = [
+        "序号",
+        "涨乐特色分组",
+        "代码",
+        "名称",
+        "所属行业",
+        "华泰投研/板块标签",
+        "涨跌幅(%)",
+        "收盘价",
+        "神奇九转序列",
+        "筹码形态定性",
+        "获利盘比例(%)",
+        "90%筹码集中度(%)",
+        "筹码平均成本",
+        "四档大小单定性",
+        "主力净额(万)",
+        "超大单净额(万)",
+        "大单净额(万)",
+        "中单净额(万)",
+        "小单散户净额(万)",
+        "叠加均线合一",
+    ]
+    ws_ht.append(ht_headers)
+    _style_header_row(ws_ht, 1, len(ht_headers))
+
+    ht_rows_export: list[tuple[str, dict[str, Any]]] = []
+    seen_ht_codes: set[str] = set()
+    for pool_lbl, pool_items in [
+        ("⛰️筹码单峰突破", ht.get("chip_breakout_pool") or []),
+        ("💎九转绿7~9企稳", ht.get("td9_green_dip_pool") or []),
+        ("🔥九转红8~9预警", ht.get("td9_red_warn_pool") or []),
+        ("📊全池高弹性指标", ht.get("all_enriched_stocks") or []),
+    ]:
+        for it in pool_items:
+            cd = str(it.get("code") or "")
+            if not cd or cd in seen_ht_codes:
+                continue
+            seen_ht_codes.add(cd)
+            ht_rows_export.append((pool_lbl, it))
+
+    for i, (grp_lbl, x) in enumerate(ht_rows_export, start=1):
+        td_cnt = int(x.get("td9_count") or 0)
+        td_txt = x.get("td9_label") or (f"红{td_cnt}" if td_cnt > 0 else (f"绿{abs(td_cnt)}" if td_cnt < 0 else "—"))
+        s_net = float(x.get("super_net_amount") or 0.0)
+        m_net = float(x.get("main_net_amount") or 0.0)
+        l_net = float(x.get("large_net_amount") or (m_net - s_net))
+        mid_net = float(x.get("mid_net_amount") or 0.0)
+        sm_net = float(x.get("small_net_amount") or 0.0)
+        ws_ht.append(
+            [
+                i,
+                grp_lbl,
+                x.get("code", ""),
+                x.get("name", ""),
+                x.get("industry", ""),
+                x.get("huatai_tag", "") or "—",
+                x.get("pct_chg", 0),
+                x.get("close_price", 0),
+                td_txt,
+                x.get("chip_peak_tag", ""),
+                x.get("winner_pct", 0),
+                x.get("chip_conc_90_pct", 0),
+                x.get("chip_avg_cost", 0),
+                x.get("order_split_tag", ""),
+                round(m_net / 1e4, 1) if m_net else 0,
+                round(s_net / 1e4, 1) if s_net else 0,
+                round(l_net / 1e4, 1) if l_net else 0,
+                round(mid_net / 1e4, 1) if mid_net else 0,
+                round(sm_net / 1e4, 1) if sm_net else 0,
+                x.get("ma_align_stage", ""),
+            ]
+        )
+        r_i = i + 1
+        ws_ht.row_dimensions[r_i].height = 26
+        for c_i in range(1, len(ht_headers) + 1):
+            cell = ws_ht.cell(row=r_i, column=c_i)
+            cell.font = BODY_FONT
+            cell.border = THIN_BORDER
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+        if "红8~9" in grp_lbl:
+            ws_ht.cell(row=r_i, column=2).font = AMBER_FONT
+            ws_ht.cell(row=r_i, column=2).fill = AMBER_BG
+        elif "单峰突破" in grp_lbl:
+            ws_ht.cell(row=r_i, column=2).font = RED_FONT
+            ws_ht.cell(row=r_i, column=2).fill = RED_BG
+        ws_ht.cell(row=r_i, column=7).font = RED_FONT if x.get("pct_chg", 0) >= 0 else GREEN_FONT
+        ws_ht.cell(row=r_i, column=15).font = RED_FONT if m_net >= 0 else GREEN_FONT
+        ws_ht.cell(row=r_i, column=16).font = RED_FONT if s_net >= 0 else GREEN_FONT
+
+    ws_ht.freeze_panes = "E2"
+    ws_ht.auto_filter.ref = f"A1:{get_column_letter(len(ht_headers))}{ws_ht.max_row}"
+    _apply_table_widths(ws_ht, [6, 18, 10, 12, 14, 18, 11, 10, 18, 18, 13, 15, 13, 20, 14, 14, 14, 14, 15, 16])
+
     wb.save(out)
     return out

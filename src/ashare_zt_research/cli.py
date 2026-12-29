@@ -620,6 +620,7 @@ def main(argv: list[str] | None = None) -> int:
         capital_inflow_raw=capital_inflow_raw,
         omni_verification_raw=omni_verification_raw,
         seal_events_raw=seal_events_raw,
+        fetcher=fetcher,
     )
     if (report.omni_picks or {}).get("enabled"):
         fetcher._write_json_cache(fetcher._day_cache_dir(date_yyyymmdd) / "omni_picks.json", report.omni_picks)
@@ -649,6 +650,7 @@ def main(argv: list[str] | None = None) -> int:
             "capital_inflow_radar": report.capital_inflow_radar,
             "omni_picks": report.omni_picks,
             "omni_verification": report.omni_verification,
+            "huatai_radar": report.huatai_radar,
             "lhb_hot_money_radar": report.lhb_hot_money_radar,
             "market_ma_scan_meta": report.market_ma_scan_meta,
             "market_ma_align_stocks": [m.to_dict() for m in report.market_ma_align_stocks],
@@ -965,6 +967,18 @@ def main(argv: list[str] | None = None) -> int:
         divs = [x for x in (ov.get("items") or []) if x.get("status") == "diverged"]
         for x in divs[:5]:
             print(f"  - [❌背离归因·{x.get('primary_cause')}] {x['name']}({x['code']}) 收{x['close_pct']:+.2f}%: {x['diagnosis']}")
+
+    ht = report.huatai_radar or {}
+    if ht.get("enabled"):
+        bs_txt = "、".join(x["sector"] for x in (ht.get("bullish_sectors") or [])[:4])
+        cp_cnt = len(ht.get("chip_breakout_pool") or [])
+        g9_cnt = len(ht.get("td9_green_dip_pool") or [])
+        r9_cnt = len(ht.get("td9_red_warn_pool") or [])
+        print(
+            f"\n🏛️ 华泰涨乐投研 · 神奇九转与筹码峰雷达："
+            f"研报观点 {len(ht.get('research_views') or [])} 条｜看多方向: {bs_txt or '均衡'}｜"
+            f"筹码单峰突破 {cp_cnt} 只 / 九转绿7~9企稳 {g9_cnt} 只 / 红8~9高点预警 {r9_cnt} 只"
+        )
 
     print("\n✅ 报告已生成:")
     print(f"  - 交互式 HTML 报告: {html_path.resolve()}")

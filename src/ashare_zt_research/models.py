@@ -226,9 +226,14 @@ class StockZTDetail:
     main_net_amount: float = 0.0  # 主力净流入 = 特大单 + 大单 (元)
     super_net_amount: float = 0.0  # 特大单净流入 (元)
     large_net_amount: float = 0.0  # 大单净流入 (元)
+    mid_net_amount: float = 0.0  # 中单净流入 (元)
     small_net_amount: float = 0.0  # 小单净流入 (元)
     main_net_pct: float = 0.0  # 主力净占比 (%)
     super_net_pct: float = 0.0  # 特大单净占比 (%)
+    large_net_pct: float = 0.0  # 大单净占比 (%)
+    mid_net_pct: float = 0.0  # 中单净占比 (%)
+    small_net_pct: float = 0.0  # 小单净占比 (%)
+    order_split_tag: str = ""  # 🐋超大单主导扫货 / 🤝超/大单合力抢筹 / 📈大单主买吸筹 / 🚨主力出·小单散户接 等
     main_net_5d: float = 0.0  # 近5日主力累计净流入 (元)
     pos_flow_days_5d: int = 0  # 近5日主力净流入天数
     flow_source: str = ""  # sina / none
@@ -338,6 +343,16 @@ class StockZTDetail:
     first_hold_label: str = ""  # 首封持续耗时中文描述
     seal_timeline: list[dict[str, Any]] = field(default_factory=list)  # 封板-开板-收盘时间轴
     seal_change_note: str = ""  # 一句话封单变化摘要
+
+    # Huatai Zhangle (涨乐财富通同源) TD9 神奇九转, CYQ 筹码峰 & 华泰研报/板块共振标签
+    td9_count: int = 0  # +1..+9=红1~红9(上涨九转), -1..-9=绿1~绿9(下跌九转)
+    td9_label: str = ""  # 🔥红9·九转高点预警 / 💎绿9·九转企稳抄底 等
+    winner_pct: float = 0.0  # CYQ 筹码获利盘比例 (%)
+    chip_avg_cost: float = 0.0  # CYQ 筹码平均成本 (元)
+    chip_conc_90_pct: float = 0.0  # CYQ 90%筹码集中度 (%)
+    chip_peak_price: float = 0.0  # CYQ 主筹峰值价格 (元)
+    chip_peak_tag: str = ""  # ⛰️低位单峰突破 / 🔒筹码单峰锁仓 / 🧱上方套牢峰压制 等
+    huatai_tag: str = ""  # 📑华泰调研/金股 / 🏛️华泰看多板块
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -505,6 +520,14 @@ class MarketMAAlignStock:
     pierce_lines: bool = False
     quality_score: float = 0.0
     ma_align_note: str = ""
+    td9_count: int = 0
+    td9_label: str = ""
+    winner_pct: float = 0.0
+    chip_avg_cost: float = 0.0
+    chip_conc_90_pct: float = 0.0
+    chip_peak_price: float = 0.0
+    chip_peak_tag: str = ""
+    huatai_tag: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -541,3 +564,4 @@ class DailyResearchReport:
     lhb_hot_money_catalog: list[dict[str, str]] = field(default_factory=list)
     market_ma_align_stocks: list[MarketMAAlignStock] = field(default_factory=list)
     market_ma_scan_meta: dict[str, Any] = field(default_factory=dict)
+    huatai_radar: dict[str, Any] = field(default_factory=dict)

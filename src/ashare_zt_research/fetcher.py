@@ -974,6 +974,9 @@ class AShareFetcher:
                             "small_net": round(r3_net, 2),
                             "main_pct": round(main_net / tot * 100.0, 2) if tot > 0 else 0.0,
                             "super_pct": round(r0_net / tot * 100.0, 2) if tot > 0 else 0.0,
+                            "large_pct": round(r1_net / tot * 100.0, 2) if tot > 0 else 0.0,
+                            "mid_pct": round(r2_net / tot * 100.0, 2) if tot > 0 else 0.0,
+                            "small_pct": round(r3_net / tot * 100.0, 2) if tot > 0 else 0.0,
                         }
                     )
 
@@ -985,6 +988,9 @@ class AShareFetcher:
                     "day": day_row,
                     "main_net_5d": round(sum(x["main_net"] for x in recent5), 2),
                     "super_net_5d": round(sum(x["super_net"] for x in recent5), 2),
+                    "large_net_5d": round(sum(x["large_net"] for x in recent5), 2),
+                    "mid_net_5d": round(sum(x["mid_net"] for x in recent5), 2),
+                    "small_net_5d": round(sum(x["small_net"] for x in recent5), 2),
                     "pos_days_5d": sum(1 for x in recent5 if x["main_net"] > 0),
                 }
                 if day_row is not None:
@@ -1503,6 +1509,7 @@ class AShareFetcher:
             and isinstance(cached, dict)
             and "recent_closes" in cached
             and "ma_align_stage" in cached
+            and "td9_count" in cached
         ):
             return cached
 
@@ -1737,6 +1744,7 @@ class AShareFetcher:
             and cached.get("items")
             and "industry" in cached["items"][0]
             and "volume_surge_tag" in cached["items"][0]
+            and "td9_count" in cached["items"][0]
         ):
             return cached
 
@@ -1848,7 +1856,11 @@ class AShareFetcher:
                     d_obj = (r.json().get("data") or {}).get(sym) or {}
                     raw = d_obj.get("qfqday") or d_obj.get("day") or []
                     rows = [row for row in raw if len(row) >= 6 and str(row[0])[:10] <= date_dash]
-                    cand = evaluate_market_ma_candidate(rows, date_dash)
+                    cand = evaluate_market_ma_candidate(
+                        rows,
+                        date_dash,
+                        today_turnover_rate=float(item.get("turnover_rate") or 0.0),
+                    )
                     if cand is None:
                         return None
                     cand["code"] = c

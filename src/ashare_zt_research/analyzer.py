@@ -10,6 +10,8 @@ import pandas as pd
 
 from .anomaly import evaluate_anomaly_control
 from .fetcher import code_to_board_type, code_to_market, format_hhmmss, now_cst
+from .huatai import build_huatai_zhangle_radar
+from .ma_align import classify_four_tier_order_flow
 from .synthesis import build_omni_resonance_picks
 from .lhb import (
     analyze_lhb_chip_structure,
@@ -450,6 +452,7 @@ def build_daily_report(
     capital_inflow_raw: dict[str, Any] | None = None,
     omni_verification_raw: dict[str, Any] | None = None,
     seal_events_raw: dict[str, dict[str, Any]] | None = None,
+    fetcher: Any = None,
 ) -> DailyResearchReport:
     """Assemble the complete analyzed DailyResearchReport."""
     date_dash = f"{date_yyyymmdd[:4]}-{date_yyyymmdd[4:6]}-{date_yyyymmdd[6:8]}"
@@ -524,16 +527,22 @@ def build_daily_report(
         concepts = _filter_concepts(c_info.get("concepts") or [])
         main_biz = str(c_info.get("main_business") or "").strip()
 
-        # Capital flow fields (Sina MoneyFlow)
+        # Capital flow fields (Sina MoneyFlow: 4-tier breakdown)
         ff_info = (fund_flow_map or {}).get(code) or {}
         ff_day = ff_info.get("day") or {}
         ff_source = str(ff_info.get("source") or "none")
         main_net_amt = _safe_float(ff_day.get("main_net"))
         super_net_amt = _safe_float(ff_day.get("super_net"))
         large_net_amt = _safe_float(ff_day.get("large_net"))
+        mid_net_amt = _safe_float(ff_day.get("mid_net"))
         small_net_amt = _safe_float(ff_day.get("small_net"))
         main_net_pct = round(_safe_float(ff_day.get("main_pct")), 2)
         super_net_pct = round(_safe_float(ff_day.get("super_pct")), 2)
+        split_info = (
+            classify_four_tier_order_flow(super_net_amt, large_net_amt, mid_net_amt, small_net_amt, turnover_amount)
+            if ff_source == "sina"
+            else {"large_net_pct": 0.0, "mid_net_pct": 0.0, "small_net_pct": 0.0, "order_split_tag": ""}
+        )
         main_net_5d = _safe_float(ff_info.get("main_net_5d"))
         pos_days_5d = _safe_int(ff_info.get("pos_days_5d"))
 
@@ -688,9 +697,14 @@ def build_daily_report(
             main_net_amount=main_net_amt,
             super_net_amount=super_net_amt,
             large_net_amount=large_net_amt,
+            mid_net_amount=mid_net_amt,
             small_net_amount=small_net_amt,
             main_net_pct=main_net_pct,
             super_net_pct=super_net_pct,
+            large_net_pct=round(_safe_float(ff_day.get("large_pct"), split_info["large_net_pct"]), 2),
+            mid_net_pct=round(_safe_float(ff_day.get("mid_pct"), split_info["mid_net_pct"]), 2),
+            small_net_pct=round(_safe_float(ff_day.get("small_pct"), split_info["small_net_pct"]), 2),
+            order_split_tag=str(split_info["order_split_tag"]),
             main_net_5d=main_net_5d,
             pos_flow_days_5d=pos_days_5d,
             flow_source=ff_source,
@@ -762,6 +776,13 @@ def build_daily_report(
             ann_tags=ann_tags,
             ann_highlights=ann_highlights[:5],
             reduce_warning=reduce_warn,
+            td9_count=_safe_int(k_info.get("td9_count")),
+            td9_label=str(k_info.get("td9_label") or ""),
+            winner_pct=round(_safe_float(k_info.get("winner_pct")), 1),
+            chip_avg_cost=round(_safe_float(k_info.get("chip_avg_cost")), 2),
+            chip_conc_90_pct=round(_safe_float(k_info.get("chip_conc_90_pct")), 2),
+            chip_peak_price=round(_safe_float(k_info.get("chip_peak_price")), 2),
+            chip_peak_tag=str(k_info.get("chip_peak_tag") or ""),
         )
         st.process_summary = build_process_summary(st)
         zt_stocks.append(st)
@@ -1004,6 +1025,13 @@ def build_daily_report(
                 pierce_lines=bool(item.get("pierce_lines")),
                 quality_score=round(_safe_float(item.get("quality_score")), 1),
                 ma_align_note=str(item.get("ma_align_note") or ""),
+                td9_count=_safe_int(item.get("td9_count")),
+                td9_label=str(item.get("td9_label") or ""),
+                winner_pct=round(_safe_float(item.get("winner_pct")), 1),
+                chip_avg_cost=round(_safe_float(item.get("chip_avg_cost")), 2),
+                chip_conc_90_pct=round(_safe_float(item.get("chip_conc_90_pct")), 2),
+                chip_peak_price=round(_safe_float(item.get("chip_peak_price")), 2),
+                chip_peak_tag=str(item.get("chip_peak_tag") or ""),
             )
         )
     # Ensure any ZT stock that hit 四线/三线合一 is always included in full-market list too
@@ -1042,6 +1070,13 @@ def build_daily_report(
                     pierce_lines=s.pierce_4_lines if is4 else s.pierce_3_lines,
                     quality_score=85.0 if is4 else 72.0,
                     ma_align_note=s.ma_align_note,
+                    td9_count=s.td9_count,
+                    td9_label=s.td9_label,
+                    winner_pct=s.winner_pct,
+                    chip_avg_cost=s.chip_avg_cost,
+                    chip_conc_90_pct=s.chip_conc_90_pct,
+                    chip_peak_price=s.chip_peak_price,
+                    chip_peak_tag=s.chip_peak_tag,
                 )
             )
     stage_order = {
@@ -1134,6 +1169,22 @@ def build_daily_report(
         intraday_trend=mo_raw.get("intraday_trend") or {},
     )
 
+    huatai_radar: dict[str, Any] = {}
+    if fetcher is not None:
+        try:
+            huatai_radar = build_huatai_zhangle_radar(
+                fetcher=fetcher,
+                date_yyyymmdd=date_yyyymmdd,
+                zt_stocks=zt_stocks,
+                market_ma_stocks=market_ma_stocks,
+                capital_inflow_radar=capital_inflow_raw,
+                counter_trend_resisters=counter_trend_raw,
+                lhb_stocks=lhb_stocks,
+                ths_snapshot=ths_snapshot,
+            )
+        except Exception as exc:
+            print(f"[warn] 华泰涨乐九转筹码与研报板块模块运行异常，已安全降级: {exc}")
+
     omni_picks = build_omni_resonance_picks(
         zt_stocks=zt_stocks,
         capital_inflow_radar=capital_inflow_raw,
@@ -1173,4 +1224,5 @@ def build_daily_report(
         lhb_hot_money_catalog=get_hot_money_catalog(),
         market_ma_align_stocks=market_ma_stocks,
         market_ma_scan_meta=market_ma_scan_meta,
+        huatai_radar=huatai_radar,
     )

@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 import requests
 
+from .ma_align import classify_four_tier_order_flow
+
 if TYPE_CHECKING:
     from .fetcher import AShareFetcher
 
@@ -529,6 +531,8 @@ def fetch_high_ratio_capital_inflow(
         main_net = _safe_float(ff_day.get("main_net"))
         super_net = _safe_float(ff_day.get("super_net"))
         large_net = _safe_float(ff_day.get("large_net"))
+        mid_net = _safe_float(ff_day.get("mid_net"))
+        small_net = _safe_float(ff_day.get("small_net"))
         amt = base["turnover_amount"]
         cmv = base["circulating_mv"]
         if main_net < 1.5e7 or amt <= 0 or cmv <= 0:
@@ -554,7 +558,9 @@ def fetch_high_ratio_capital_inflow(
         super_5d = round(_safe_float(ff.get("super_net_5d")), 2)
         pos_5d = int(ff.get("pos_days_5d") or 0)
         super_mv_pct = round(super_net / cmv * 100.0, 2)
+        large_mv_pct = round(large_net / cmv * 100.0, 2)
         net_5d_mv_pct = round(main_5d / cmv * 100.0, 2)
+        split_meta = classify_four_tier_order_flow(super_net, large_net, mid_net, small_net, amt)
 
         item = {
             **base,
@@ -566,9 +572,13 @@ def fetch_high_ratio_capital_inflow(
             "main_net_amount": round(main_net, 2),
             "super_net_amount": round(super_net, 2),
             "large_net_amount": round(large_net, 2),
+            "mid_net_amount": round(mid_net, 2),
+            "small_net_amount": round(small_net, 2),
             "main_net_mv_pct": mv_pct,
             "super_net_mv_pct": super_mv_pct,
+            "large_net_mv_pct": large_mv_pct,
             "main_net_pct": amt_pct,
+            **split_meta,
             "main_net_5d": main_5d,
             "super_net_5d": super_5d,
             "net_5d_mv_pct": net_5d_mv_pct,

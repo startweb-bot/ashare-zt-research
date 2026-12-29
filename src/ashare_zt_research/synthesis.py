@@ -381,6 +381,74 @@ def build_omni_resonance_picks(
         if fuyao_rk > 0 and fuyao_rk <= 60:
             score += 2.5
 
+        # Dimension G: Zhangle TD9 (神奇九转), CYQ Chip Peak (筹码单峰密集), 4-Tier Order Split & Huatai Research
+        td9_cnt = int(
+            (getattr(z, "td9_count", 0) if z else 0)
+            or (ci.get("td9_count") if ci else 0)
+            or (getattr(ma, "td9_count", 0) if ma else 0)
+            or (ct.get("td9_count") if ct else 0)
+        )
+        td9_lbl = str(
+            (getattr(z, "td9_label", "") if z else "")
+            or (ci.get("td9_label") if ci else "")
+            or (getattr(ma, "td9_label", "") if ma else "")
+            or (ct.get("td9_label") if ct else "")
+        )
+        chip_tag = str(
+            (getattr(z, "chip_peak_tag", "") if z else "")
+            or (ci.get("chip_peak_tag") if ci else "")
+            or (getattr(ma, "chip_peak_tag", "") if ma else "")
+            or (ct.get("chip_peak_tag") if ct else "")
+        )
+        win_pct = float(
+            (getattr(z, "winner_pct", 0.0) if z else 0.0)
+            or (ci.get("winner_pct") if ci else 0.0)
+            or (getattr(ma, "winner_pct", 0.0) if ma else 0.0)
+            or (ct.get("winner_pct") if ct else 0.0)
+        )
+        conc_90 = float(
+            (getattr(z, "chip_conc_90_pct", 0.0) if z else 0.0)
+            or (ci.get("chip_conc_90_pct") if ci else 0.0)
+            or (getattr(ma, "chip_conc_90_pct", 0.0) if ma else 0.0)
+            or (ct.get("chip_conc_90_pct") if ct else 0.0)
+        )
+        order_split = str(
+            (getattr(z, "order_split_tag", "") if z else "")
+            or (ci.get("order_split_tag") if ci else "")
+        )
+        ht_tag = str(
+            (getattr(z, "huatai_tag", "") if z else "")
+            or (ci.get("huatai_tag") if ci else "")
+            or (getattr(ma, "huatai_tag", "") if ma else "")
+            or (ct.get("huatai_tag") if ct else "")
+        )
+
+        if chip_tag in ("⛰️低位单峰突破", "🔒筹码单峰锁仓"):
+            score += 5.0
+            tags.append({"text": f"{chip_tag}({conc_90:.0f}%)", "tone": "purple"})
+            reasons.append(f"筹码{chip_tag[2:]}(获利盘{win_pct:.0f}%/90%集中度{conc_90:.1f}%)")
+        if order_split == "🐋超大单主导扫货":
+            score += 3.5
+            tags.append({"text": "🐋超大单主导", "tone": "up"})
+        if ht_tag:
+            if "调研" in ht_tag or "金股" in ht_tag or "研报" in ht_tag:
+                dims.append("华泰投研")
+                score += 5.5
+                tags.append({"text": ht_tag, "tone": "up"})
+                reasons.append(f"获{ht_tag[1:]}印证")
+            else:
+                score += 3.0
+                tags.append({"text": ht_tag, "tone": "blue"})
+        if td9_cnt <= -7:
+            score += 4.5
+            tags.append({"text": f"💎九转绿{abs(td9_cnt)}企稳", "tone": "blue"})
+        elif td9_cnt == 9:
+            if not is_zt:
+                score -= 6.5
+                tags.insert(0, {"text": "🔥红9预警(防追高)", "tone": "amber"})
+            else:
+                tags.append({"text": "🔥九转红9加速", "tone": "amber"})
+
         uniq_dims = list(dict.fromkeys(dims))
         dim_count = len(uniq_dims)
 
@@ -421,6 +489,10 @@ def build_omni_resonance_picks(
             safety_bits.append(f"流动性充沛({_fmt_yi_wan(turnover_amount)})")
         if quant_dominated:
             safety_bits.append("⚠️含量化高频席位")
+        if td9_cnt == 9 and not is_zt:
+            safety_bits.append("⚠️日K红9注意冲高分歧")
+        elif chip_tag in ("⛰️低位单峰突破", "🔒筹码单峰锁仓"):
+            safety_bits.append(f"筹码集中{conc_90:.1f}%")
 
         bucket_title = dict((k, t) for k, t, _ in OMNI_BUCKETS).get(bucket, "")
         evaluated.append(
@@ -451,6 +523,13 @@ def build_omni_resonance_picks(
                 "main_net_mv_pct": round(mv_pct, 2),
                 "main_net_pct": round(amt_pct, 1),
                 "ma_align_stage": ma_stage,
+                "td9_count": td9_cnt,
+                "td9_label": td9_lbl,
+                "chip_peak_tag": chip_tag,
+                "winner_pct": round(win_pct, 1),
+                "chip_conc_90_pct": round(conc_90, 2),
+                "order_split_tag": order_split,
+                "huatai_tag": ht_tag,
             }
         )
 
