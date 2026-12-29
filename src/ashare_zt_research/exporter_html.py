@@ -1220,9 +1220,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <option value="new">仅看新进建仓</option>
             <option value="cut">仅看减仓</option>
           </select>
+          <select id="ntCampSort">
+            <option value="default">默认（持仓市值从高到低 ↓）</option>
+            <option value="free_ratio">按占流通股比例排序 (↓)</option>
+            <option value="new_first">按新进 / 增仓优先排序</option>
+            <option value="delta_shares">按增持股数排序 (↓)</option>
+          </select>
           <span id="ntCampCount" style="color:var(--text-muted);font-size:12px;"></span>
+          <button type="button" class="card-action-btn" id="ntCampExpandBtn">展开全部行</button>
         </div>
-        <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
+        <div class="table-wrap" id="ntCampTableWrap" style="max-height:480px;overflow-y:auto;">
           <table style="font-size:12px;">
             <thead>
               <tr>
@@ -1307,10 +1314,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <option value="add">🔥 仅增仓 / 新进调仓</option>
             <option value="cut">📉 仅减仓调仓</option>
           </select>
+          <select id="bmInstSort">
+            <option value="hold_value">按持股市值排序 (↓)</option>
+            <option value="org_count">按持仓机构家数排序 (↓)</option>
+            <option value="change_value">按本季增持市值排序 (↓)</option>
+            <option value="free_ratio">按占流通股比例排序 (↓)</option>
+          </select>
           <input type="text" id="bmInstSearch" placeholder="搜索代码 / 名称 / 行业 / 概念..." />
           <span id="bmInstCount" style="color:var(--text-muted);font-size:12px;"></span>
+          <button type="button" class="card-action-btn" id="bmInstExpandBtn">展开全部行</button>
         </div>
-        <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
+        <div class="table-wrap" id="bmInstTableWrap" style="max-height:460px;overflow-y:auto;">
           <table style="font-size:12px;">
             <thead>
               <tr>
@@ -2518,6 +2532,7 @@ function renderNationalTeamCampTable() {
   if (descEl) descEl.textContent = GLOBAL_Q.active ? "全局搜票模式：已跨全部五大国家队阵营联合检索该股持仓" : (camp.desc || "");
   const q = ((document.getElementById("ntCampSearch") || {}).value || "").trim().toLowerCase();
   const af = (document.getElementById("ntCampActFilter") || {}).value || "";
+  const sk = (document.getElementById("ntCampSort") || {}).value || "default";
   const sourceItems = GLOBAL_Q.active
     ? camps.flatMap(c => (c.items || []).map(it => ({ ...it, _campLabel: c.label })))
     : (camp.items || []);
@@ -2532,8 +2547,17 @@ function renderNationalTeamCampTable() {
     }
     return true;
   });
+  if (sk !== "default") {
+    const actRank = { "新进": 0, "增仓": 1, "不变": 2, "减仓": 3 };
+    rows.sort((a, b) => {
+      if (sk === "free_ratio") return (Number(b.free_ratio_pct || 0) - Number(a.free_ratio_pct || 0)) || (Number(b.hold_value_yi || 0) - Number(a.hold_value_yi || 0));
+      if (sk === "new_first") return ((actRank[a.change_action] ?? 2) - (actRank[b.change_action] ?? 2)) || (Number(b.hold_value_yi || 0) - Number(a.hold_value_yi || 0));
+      if (sk === "delta_shares") return (Number(b.delta_shares_wan || 0) - Number(a.delta_shares_wan || 0)) || (Number(b.hold_value_yi || 0) - Number(a.hold_value_yi || 0));
+      return Number(b.hold_value_yi || 0) - Number(a.hold_value_yi || 0);
+    });
+  }
   const cntEl = document.getElementById("ntCampCount");
-  if (cntEl) cntEl.textContent = `显示 ${rows.length} / ${(camp.items || []).length} 只（${camp.label}）`;
+  if (cntEl) cntEl.textContent = GLOBAL_Q.active ? `全局匹配 ${rows.length} 条国家队持仓` : `显示 ${rows.length} / ${(camp.items || []).length} 只（${camp.label}）`;
   const tbody = document.getElementById("ntCampTbody");
   if (!tbody) return;
   tbody.innerHTML = rows.map((x, idx) => {
@@ -2558,10 +2582,21 @@ function renderNationalTeamCampTable() {
   }).join("") || `<tr><td colspan="9" class="center" style="color:var(--text-muted);">当前筛选下无匹配记录</td></tr>`;
 }
 
-["ntCampSearch", "ntCampActFilter"].forEach(id => {
+["ntCampSearch", "ntCampActFilter", "ntCampSort"].forEach(id => {
   const el = document.getElementById(id);
   if (el) { el.addEventListener("input", renderNationalTeamCampTable); el.addEventListener("change", renderNationalTeamCampTable); }
 });
+(function bindNtCampExpandBtn() {
+  const btn = document.getElementById("ntCampExpandBtn");
+  const wrap = document.getElementById("ntCampTableWrap");
+  if (!btn || !wrap) return;
+  let expanded = false;
+  btn.addEventListener("click", () => {
+    expanded = !expanded;
+    wrap.style.maxHeight = expanded ? "none" : "480px";
+    btn.textContent = expanded ? "收起滚动窗口" : "展开全部行";
+  });
+})();
 renderNationalTeamRadar();
 
 function renderBigMoneyRadar() {
@@ -2738,6 +2773,7 @@ function renderInstTable() {
   if (!grp) return;
   const q = ((document.getElementById("bmInstSearch") || {}).value || "").trim().toLowerCase();
   const af = (document.getElementById("bmInstActFilter") || {}).value || "";
+  const sk = (document.getElementById("bmInstSort") || {}).value || "hold_value";
   const sourceItems = GLOBAL_Q.active
     ? groups.flatMap(g => (g.items || []).map(it => ({ ...it, _grpLabel: g.label })))
     : (grp.items || []);
@@ -2750,6 +2786,12 @@ function renderInstTable() {
       if (!hay.includes(q)) return false;
     }
     return true;
+  });
+  rows.sort((a, b) => {
+    if (sk === "org_count") return (Number(b.org_count || 0) - Number(a.org_count || 0)) || (Number(b.hold_value_yi || 0) - Number(a.hold_value_yi || 0));
+    if (sk === "change_value") return (Number(b.change_value_yi || 0) - Number(a.change_value_yi || 0)) || (Number(b.hold_value_yi || 0) - Number(a.hold_value_yi || 0));
+    if (sk === "free_ratio") return (Number(b.free_ratio_pct || 0) - Number(a.free_ratio_pct || 0)) || (Number(b.hold_value_yi || 0) - Number(a.hold_value_yi || 0));
+    return (Number(b.hold_value_yi || 0) - Number(a.hold_value_yi || 0)) || (Number(b.org_count || 0) - Number(a.org_count || 0));
   });
   const cntEl = document.getElementById("bmInstCount");
   if (cntEl) cntEl.textContent = GLOBAL_Q.active ? `全局匹配 ${rows.length} 条机构重仓记录` : `显示 ${rows.length} / ${(grp.items||[]).length} 只（${grp.label}）`;
@@ -2779,10 +2821,21 @@ function renderInstTable() {
   const el = document.getElementById(id);
   if (el) { el.addEventListener("input", renderHeavyweightTable); el.addEventListener("change", renderHeavyweightTable); }
 });
-["bmInstSearch", "bmInstActFilter"].forEach(id => {
+["bmInstSearch", "bmInstActFilter", "bmInstSort"].forEach(id => {
   const el = document.getElementById(id);
   if (el) { el.addEventListener("input", renderInstTable); el.addEventListener("change", renderInstTable); }
 });
+(function bindBmInstExpandBtn() {
+  const btn = document.getElementById("bmInstExpandBtn");
+  const wrap = document.getElementById("bmInstTableWrap");
+  if (!btn || !wrap) return;
+  let expanded = false;
+  btn.addEventListener("click", () => {
+    expanded = !expanded;
+    wrap.style.maxHeight = expanded ? "none" : "460px";
+    btn.textContent = expanded ? "收起滚动窗口" : "展开全部行";
+  });
+})();
 renderBigMoneyRadar();
 
 // Render Ladder

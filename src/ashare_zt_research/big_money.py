@@ -492,19 +492,19 @@ def _fetch_institutional_holdings(fetcher: AShareFetcher, date_yyyymmdd: str) ->
                     "date": q_date,
                     "type": "1",
                     "zjc": "0",
-                    "sortField": "HOULD_NUM",
+                    "sortField": "HOLD_VALUE",
                     "sortDirec": "1",
                     "pageNum": "1",
-                    "pageSize": "50",
+                    "pageSize": "200",
                     "p": "1",
                     "pageNo": "1",
                 },
-                timeout=10,
+                timeout=12,
             )
             rows0 = (r0.json() or {}).get("data") or []
             if rows0:
                 chosen_q = q_date
-                raw_by_group["public_fund"] = rows0
+                raw_by_group["public_fund"] = list(rows0)
                 break
         except Exception:
             continue
@@ -512,29 +512,63 @@ def _fetch_institutional_holdings(fetcher: AShareFetcher, date_yyyymmdd: str) ->
     if not chosen_q:
         return res
 
-    for key, _, type_code in group_defs[1:]:
-        try:
-            time.sleep(0.1)
-            rg = sess.get(
-                "http://data.eastmoney.com/dataapi/zlsj/list",
-                params={
-                    "date": chosen_q,
-                    "type": type_code,
-                    "zjc": "0",
-                    "sortField": "HOULD_NUM",
-                    "sortDirec": "1",
-                    "pageNum": "1",
-                    "pageSize": "60",
-                    "p": "1",
-                    "pageNo": "1",
-                },
-                timeout=10,
-            )
-            raw_by_group[key] = (rg.json() or {}).get("data") or []
-        except Exception:
-            raw_by_group[key] = []
+    # Also merge top newly-added/increased positions for public_fund
+    try:
+        r0_add = sess.get(
+            "http://data.eastmoney.com/dataapi/zlsj/list",
+            params={
+                "date": chosen_q,
+                "type": "1",
+                "zjc": "0",
+                "sortField": "HOLDCHA_VALUE",
+                "sortDirec": "1",
+                "pageNum": "1",
+                "pageSize": "100",
+                "p": "1",
+                "pageNo": "1",
+            },
+            timeout=10,
+        )
+        seen0 = {str(x.get("SECURITY_CODE") or "") for x in raw_by_group["public_fund"]}
+        for rx in (r0_add.json() or {}).get("data") or []:
+            sc = str(rx.get("SECURITY_CODE") or "")
+            if sc and sc not in seen0:
+                seen0.add(sc)
+                raw_by_group["public_fund"].append(rx)
+    except Exception:
+        pass
 
-    # Select top 12 representative holdings per group (sorted by HOLD_VALUE desc, plus top added/new)
+    for key, _, type_code in group_defs[1:]:
+        merged_rows: list[dict[str, Any]] = []
+        seen_sc: set[str] = set()
+        for sort_f, psz in (("HOLD_VALUE", "250"), ("HOLDCHA_VALUE", "100")):
+            try:
+                time.sleep(0.08)
+                rg = sess.get(
+                    "http://data.eastmoney.com/dataapi/zlsj/list",
+                    params={
+                        "date": chosen_q,
+                        "type": type_code,
+                        "zjc": "0",
+                        "sortField": sort_f,
+                        "sortDirec": "1",
+                        "pageNum": "1",
+                        "pageSize": psz,
+                        "p": "1",
+                        "pageNo": "1",
+                    },
+                    timeout=12,
+                )
+                for rx in (rg.json() or {}).get("data") or []:
+                    sc = str(rx.get("SECURITY_CODE") or "")
+                    if sc and sc not in seen_sc:
+                        seen_sc.add(sc)
+                        merged_rows.append(rx)
+            except Exception:
+                continue
+        raw_by_group[key] = merged_rows
+
+    # Keep full fetched holdings per group without artificial 14-stock truncation
     selected_by_group: dict[str, list[dict[str, Any]]] = {}
     all_codes: list[str] = []
     for key, label, _ in group_defs:
@@ -564,27 +598,12 @@ def _fetch_institutional_holdings(fetcher: AShareFetcher, date_yyyymmdd: str) ->
                     "report_date": str(r.get("REPORT_DATE") or chosen_q)[:10],
                 }
             )
-        # Keep Top 10 by hold_value + Top 4 biggest positive add/new positions
-        by_val = sorted(parsed, key=lambda x: (-x["hold_value_yi"], -x["org_count"]))[:10]
-        seen_c = {x["code"] for x in by_val}
-        by_add = [
-            x
-            for x in sorted(parsed, key=lambda x: (-x["change_value_yi"], -x["change_ratio_pct"]))
-            if x["code"] not in seen_c and x["change_action"] in ("新进", "增仓")
-        ][:4]
-        picked = by_val + by_add
+        picked = sorted(parsed, key=lambda x: (-x["hold_value_yi"], -x["org_count"]))
         selected_by_group[key] = picked
         all_codes.extend(x["code"] for x in picked)
 
     uniq_codes = list(dict.fromkeys(all_codes))
-    c_map: dict[str, dict[str, Any]] = {}
-    if uniq_codes:
-        c_map, _ = fetcher.fetch_batch_details(
-            [(c, 0.0) for c in uniq_codes],
-            date_yyyymmdd,
-            fetch_intraday=False,
-            fetch_concepts=True,
-        )
+    c_map = _bulk_fetch_board_tags_em(sess, fetcher, uniq_codes, date_yyyymmdd)
 
     groups_out: list[dict[str, Any]] = []
     for key, label, _ in group_defs:
@@ -648,6 +667,12 @@ def _short_nt_holder_label(raw_name: str) -> str:
         return "国新投资"
     if "国新宏盛" in s:
         return "国新宏盛(国新系)"
+    if "国新发展" in s:
+        return "国新发展(国新系)"
+    if "中国国新" in s:
+        return "中国国新控股"
+    if "北京诚通金控" in s:
+        return "诚通金控(诚通系)"
     if "中国诚通" in s:
         return "中国诚通"
     if "国家集成电路产业投资基金二期" in s:
@@ -666,8 +691,12 @@ def _short_nt_holder_label(raw_name: str) -> str:
         return "新华人寿"
     if "中国人民财产保险" in s or "中国人民保险" in s:
         return "中国人保"
-    if "中国平安人寿" in s:
-        return "平安人寿"
+    if "中国平安人寿" in s or "中国平安财产" in s:
+        return "平安险资"
+    if "中国太平洋" in s:
+        return "太保险资"
+    if "泰康人寿" in s:
+        return "泰康人寿"
     if "基本养老保险基金" in s:
         return s.replace("基本养老保险基金", "养老金")
     if "全国社保基金" in s:
@@ -699,29 +728,137 @@ def _parse_holder_change(raw_chg: Any) -> tuple[str, float]:
 def _query_freeholders_em(
     sess: requests.Session,
     filter_expr: str,
-    page_size: int = 80,
+    page_size: int = 500,
+    max_pages: int = 10,
 ) -> list[dict[str, Any]]:
-    """Query Eastmoney RPT_F10_EH_FREEHOLDERS safely."""
-    try:
-        r = sess.get(
-            "https://datacenter-web.eastmoney.com/api/data/v1/get",
-            params={
-                "reportName": "RPT_F10_EH_FREEHOLDERS",
-                "columns": (
-                    "SECURITY_CODE,SECURITY_NAME_ABBR,HOLDER_NAME,HOLDER_TYPE,"
-                    "HOLD_NUM,FREE_HOLDNUM_RATIO,HOLD_NUM_CHANGE,HOLDER_MARKET_CAP,END_DATE"
-                ),
-                "filter": filter_expr,
-                "pageSize": str(page_size),
-                "pageNumber": "1",
-                "sortColumns": "HOLDER_MARKET_CAP",
-                "sortTypes": "-1",
-            },
-            timeout=10,
-        )
-        return (r.json().get("result") or {}).get("data") or []
-    except Exception:
-        return []
+    """Query Eastmoney RPT_F10_EH_FREEHOLDERS across all pages without artificial row truncation."""
+    eff_size = max(50, min(500, int(page_size or 500)))
+    all_rows: list[dict[str, Any]] = []
+    for page_no in range(1, max_pages + 1):
+        try:
+            r = sess.get(
+                "https://datacenter-web.eastmoney.com/api/data/v1/get",
+                params={
+                    "reportName": "RPT_F10_EH_FREEHOLDERS",
+                    "columns": (
+                        "SECURITY_CODE,SECURITY_NAME_ABBR,HOLDER_NAME,HOLDER_TYPE,"
+                        "HOLD_NUM,FREE_HOLDNUM_RATIO,HOLD_NUM_CHANGE,HOLDER_MARKET_CAP,END_DATE"
+                    ),
+                    "filter": filter_expr,
+                    "pageSize": str(eff_size),
+                    "pageNumber": str(page_no),
+                    "sortColumns": "HOLDER_MARKET_CAP",
+                    "sortTypes": "-1",
+                },
+                timeout=12,
+            )
+            res = r.json().get("result") or {}
+            rows = res.get("data") or []
+            if not rows:
+                break
+            all_rows.extend(rows)
+            total_pages = int(res.get("pages") or 1)
+            if page_no >= total_pages or len(rows) < eff_size:
+                break
+            time.sleep(0.05)
+        except Exception:
+            break
+    return all_rows
+
+
+def _bulk_fetch_board_tags_em(
+    sess: requests.Session,
+    fetcher: AShareFetcher,
+    codes: list[str],
+    date_yyyymmdd: str,
+) -> dict[str, dict[str, Any]]:
+    """Fast batch industry & precise-concept lookup via RPT_F10_CORETHEME_BOARDTYPE (hundreds of stocks in ~2s)."""
+    if not codes:
+        return {}
+    cache_path = fetcher._day_cache_dir(date_yyyymmdd) / "bulk_board_tags.json"
+    cached = fetcher._read_json_cache(cache_path)
+    tag_map: dict[str, dict[str, Any]] = cached if isinstance(cached, dict) else {}
+
+    # Also reuse any per-stock F10 concept cache files already on disk
+    concepts_dir = fetcher._day_cache_dir(date_yyyymmdd) / "concepts"
+    missing: list[str] = []
+    for raw_c in codes:
+        c = str(raw_c or "").zfill(6)
+        if not c:
+            continue
+        if c in tag_map and tag_map[c].get("industry"):
+            continue
+        p_single = concepts_dir / f"{c}.json"
+        if p_single.exists():
+            sc = fetcher._read_json_cache(p_single)
+            if isinstance(sc, dict) and sc.get("industry"):
+                tag_map[c] = {
+                    "industry": str(sc.get("industry") or "").strip(),
+                    "concepts": [t for t in (sc.get("concepts") or []) if len(str(t)) <= 12][:3],
+                }
+                continue
+        missing.append(c)
+
+    missing = list(dict.fromkeys(missing))
+    if not missing:
+        return tag_map
+
+    url = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+    # 1. Batch fetch primary industry (BOARD_RANK=1) in chunks of 160 codes
+    for i in range(0, len(missing), 160):
+        chunk = missing[i : i + 160]
+        in_clause = ",".join(f'"{c}"' for c in chunk)
+        try:
+            r = sess.get(
+                url,
+                params={
+                    "reportName": "RPT_F10_CORETHEME_BOARDTYPE",
+                    "columns": "SECURITY_CODE,BOARD_NAME,BOARD_RANK",
+                    "filter": f"(SECURITY_CODE in ({in_clause}))(BOARD_RANK=1)",
+                    "pageSize": "500",
+                    "pageNumber": "1",
+                },
+                timeout=10,
+            )
+            for row in ((r.json().get("result") or {}).get("data") or []):
+                sc = str(row.get("SECURITY_CODE") or "").zfill(6)
+                bn = str(row.get("BOARD_NAME") or "").strip()
+                if sc and bn:
+                    tag_map.setdefault(sc, {"industry": "", "concepts": []})["industry"] = bn
+        except Exception:
+            continue
+
+    # 2. Batch fetch precise concepts (IS_PRECISE="1") in chunks of 42 codes (~350-420 rows per page)
+    for i in range(0, len(missing), 42):
+        chunk = missing[i : i + 42]
+        in_clause = ",".join(f'"{c}"' for c in chunk)
+        try:
+            r = sess.get(
+                url,
+                params={
+                    "reportName": "RPT_F10_CORETHEME_BOARDTYPE",
+                    "columns": "SECURITY_CODE,BOARD_NAME,BOARD_RANK",
+                    "filter": f'(SECURITY_CODE in ({in_clause}))(IS_PRECISE="1")',
+                    "sortColumns": "SECURITY_CODE,BOARD_RANK",
+                    "sortTypes": "1,1",
+                    "pageSize": "500",
+                    "pageNumber": "1",
+                },
+                timeout=10,
+            )
+            for row in ((r.json().get("result") or {}).get("data") or []):
+                sc = str(row.get("SECURITY_CODE") or "").zfill(6)
+                bn = str(row.get("BOARD_NAME") or "").strip()
+                if not sc or not bn or len(bn) > 12:
+                    continue
+                rec = tag_map.setdefault(sc, {"industry": "", "concepts": []})
+                if bn not in rec["concepts"] and len(rec["concepts"]) < 3:
+                    rec["concepts"].append(bn)
+        except Exception:
+            continue
+
+    fetcher._write_json_cache(cache_path, tag_map)
+    return tag_map
 
 
 def _fetch_national_team_radar(
@@ -925,7 +1062,7 @@ def _fetch_national_team_radar(
         probe_huijin = _query_freeholders_em(
             sess,
             f"(END_DATE='{qd}')(HOLDER_NAME=\"中央汇金资产管理有限责任公司\")",
-            page_size=40,
+            page_size=500,
         )
         if probe_huijin:
             chosen_q = qd
@@ -937,55 +1074,60 @@ def _fetch_national_team_radar(
             (
                 "huijin_guoxin",
                 "🏛️ 汇金/证金/国新诚通",
-                "中央汇金投资与资管、中国证金、国新投资/国新宏盛及中国诚通最新流通重仓与新进增持",
+                "中央汇金投资与资管、中国证金、国新投资/国新宏盛/国新发展及中国诚通/诚通金控最新流通重仓与新进增持（全量展示）",
                 [
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中央汇金投资有限责任公司\")", 20),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中央汇金资产管理有限责任公司\")", 30),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国证券金融股份有限公司\")", 30),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国新投资有限公司\")", 35),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国新宏盛投资(北京)有限公司\")", 35),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国诚通控股集团有限公司\")", 35),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中央汇金投资有限责任公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中央汇金资产管理有限责任公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国证券金融股份有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国新投资有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国新宏盛投资(北京)有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国新发展投资管理有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国国新控股有限责任公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国诚通控股集团有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"北京诚通金控投资有限公司\")", 500),
                 ],
             ),
             (
                 "big_fund",
                 "💾 国家大基金(芯片/网安)",
-                "国家集成电路产业投资基金(一期/二期)及中国互联网投资基金(网安大基金)最新官方重仓与变动",
+                "国家集成电路产业投资基金(一期/二期/三期)及中国互联网投资基金(网安大基金)最新官方重仓与变动（全量展示）",
                 [
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金股份有限公司\")", 40),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"华芯投资管理有限责任公司-国家集成电路产业投资基金二期股份有限公司\")", 30),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金二期股份有限公司\")", 20),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金三期股份有限公司\")", 20),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国互联网投资基金(有限合伙)\")", 20),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金股份有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"华芯投资管理有限责任公司-国家集成电路产业投资基金二期股份有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金二期股份有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国家集成电路产业投资基金三期股份有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国互联网投资基金(有限合伙)\")", 500),
                 ],
             ),
             (
                 "social_security",
                 "🛡️ 全国社保基金",
-                "全国社保基金各组合最新前十大流通重仓与新进/增仓标的（左侧价值与高成长风向标）",
+                "全国社保基金各组合最新前十大流通重仓与新进/增仓标的（全量分页拉取，左侧价值与高成长风向标）",
                 [
-                    (f"(END_DATE='{chosen_q}')(HOLDER_TYPE=\"全国社保基金\")", 140),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_TYPE=\"全国社保基金\")", 500),
                 ],
             ),
             (
                 "pension",
                 "👴 基本养老金",
-                "基本养老保险基金各组合最新前十大流通重仓与新进/增仓标的（稳健绝对收益长线资金）",
+                "基本养老保险基金各组合最新前十大流通重仓与新进/增仓标的（全量分页拉取，稳健绝对收益长线资金）",
                 [
-                    (f"(END_DATE='{chosen_q}')(HOLDER_TYPE=\"基本养老基金\")", 120),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_TYPE=\"基本养老基金\")", 500),
                 ],
             ),
             (
                 "state_insurance",
                 "🏢 国资险资/鸿鹄基金",
-                "鸿鹄志远长期改革试点基金(人寿+新华)及中国人寿/新华人寿/人保/平安人寿等国资险资重仓动向",
+                "鸿鹄志远长期改革试点基金(人寿+新华)及中国人寿/新华/人保/太保/平安等险资最新流通重仓（全量展示）",
                 [
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国丰兴华(北京)私募基金管理有限公司-鸿鹄志远(上海)私募投资基金有限公司\")", 25),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国人寿保险股份有限公司-传统-普通保险产品-005L-CT001沪\")", 60),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"新华人寿保险股份有限公司-分红-个人分红-018L-FH002沪\")", 40),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"新华人寿保险股份有限公司-传统-普通保险产品-018L-CT001沪\")", 30),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国人民财产保险股份有限公司-传统-普通保险产品-008C-CT001沪\")", 30),
-                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国平安人寿保险股份有限公司-传统-普通保险产品\")", 40),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"国丰兴华(北京)私募基金管理有限公司-鸿鹄志远(上海)私募投资基金有限公司\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国人寿保险股份有限公司-传统-普通保险产品-005L-CT001沪\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"新华人寿保险股份有限公司-分红-个人分红-018L-FH002沪\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"新华人寿保险股份有限公司-传统-普通保险产品-018L-CT001沪\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国人民财产保险股份有限公司-传统-普通保险产品-008C-CT001沪\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国太平洋人寿保险股份有限公司-传统-普通保险产品\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_NAME=\"中国平安人寿保险股份有限公司-传统-普通保险产品\")", 500),
+                    (f"(END_DATE='{chosen_q}')(HOLDER_TYPE=\"保险公司\")", 500),
                 ],
             ),
         ]
@@ -1064,47 +1206,25 @@ def _fetch_national_team_radar(
                     }
                 )
 
-            # Pick balanced top holdings: priority for Honghu/BigFund + Top 10 by value + Top 6 new/added
+            # Keep 100% of all unique holdings without artificial 20-stock truncation
             if c_key == "state_insurance":
-                priority = sorted([x for x in parsed_list if x["is_honghu"]], key=lambda x: -x["hold_value_yi"])
-                seen = {x["code"] for x in priority}
-                top_val = [x for x in sorted(parsed_list, key=lambda x: -x["hold_value_yi"]) if x["code"] not in seen][:8]
-                seen.update(x["code"] for x in top_val)
-                top_add = [
-                    x for x in sorted(parsed_list, key=lambda x: (-1 if x["change_action"] == "新进" else 0, -x["hold_value_yi"]))
-                    if x["code"] not in seen and x["change_action"] in ("新进", "增仓")
-                ][:6]
-                picked = priority + top_val + top_add
-            elif c_key == "big_fund":
-                # Keep up to 24 Big Fund stocks (sorted by value, always keeping 网安/互联网基金 & 新进)
                 picked = sorted(
                     parsed_list,
-                    key=lambda x: (
-                        0 if "互联网" in x["holders_text"] else 1,
-                        -x["hold_value_yi"],
-                    ),
-                )[:24]
+                    key=lambda x: (0 if x["is_honghu"] else 1, -x["hold_value_yi"]),
+                )
+            elif c_key == "big_fund":
+                picked = sorted(
+                    parsed_list,
+                    key=lambda x: (0 if "互联网" in x["holders_text"] else 1, -x["hold_value_yi"]),
+                )
             else:
-                top_val = sorted(parsed_list, key=lambda x: -x["hold_value_yi"])[:12]
-                seen = {x["code"] for x in top_val}
-                top_add = [
-                    x for x in sorted(parsed_list, key=lambda x: (0 if x["change_action"] == "新进" else 1, -x["hold_value_yi"]))
-                    if x["code"] not in seen and x["change_action"] in ("新进", "增仓")
-                ][:8]
-                picked = top_val + top_add
+                picked = sorted(parsed_list, key=lambda x: -x["hold_value_yi"])
 
             raw_by_camp[c_key] = picked
             all_nt_codes.extend(x["code"] for x in picked)
 
         uniq_nt = list(dict.fromkeys(all_nt_codes))
-        nt_cmap: dict[str, dict[str, Any]] = {}
-        if uniq_nt:
-            nt_cmap, _ = fetcher.fetch_batch_details(
-                [(c, 0.0) for c in uniq_nt],
-                date_yyyymmdd,
-                fetch_intraday=False,
-                fetch_concepts=True,
-            )
+        nt_cmap = _bulk_fetch_board_tags_em(sess, fetcher, uniq_nt, date_yyyymmdd)
 
         for c_key, c_label, c_desc, _ in camp_specs:
             picked = raw_by_camp.get(c_key) or []
@@ -1142,7 +1262,7 @@ def _fetch_national_team_radar(
 
 def fetch_big_money_radar(fetcher: AShareFetcher, date_yyyymmdd: str) -> dict[str, Any]:
     """Orchestrate ETF daily flows, CSI300 heavyweight moves, institutional holdings & National Team radar."""
-    cache_path = fetcher._day_cache_dir(date_yyyymmdd) / "big_money_radar_v2.json"
+    cache_path = fetcher._day_cache_dir(date_yyyymmdd) / "big_money_radar_v3.json"
     cached = fetcher._read_json_cache(cache_path)
     if cached is not None and isinstance(cached, dict) and cached.get("enabled") and (cached.get("national_team") or {}).get("enabled"):
         return cached
