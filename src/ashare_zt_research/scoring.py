@@ -240,11 +240,24 @@ def score_potential_stocks(
             score += 2.0
             highlights.append("公告:回购增持")
 
-        if not s.is_loss_making and s.profit_yoy_pct is not None and s.profit_yoy_pct >= 30.0:
+        if getattr(s, "st_risk_flag", False):
+            score -= 10.0
+            risks.insert(0, getattr(s, "st_risk_note", "") or "微收亏损防年报*ST红线")
+        elif getattr(s, "fund_grade", "") == "high_growth":
+            score += 5.5
+            highlights.append(f"基本面:绩优高增(净利+{s.profit_yoy_pct or 0:.0f}%)")
+        elif getattr(s, "fund_grade", "") == "value_quality":
+            score += 4.5
+            highlights.append(f"基本面:低估绩优(PE {s.pe_ttm or 0:.1f}x)")
+        elif not s.is_loss_making and s.profit_yoy_pct is not None and s.profit_yoy_pct >= 25.0:
             score += 3.0
             highlights.append(f"净利增+{s.profit_yoy_pct:.0f}%")
+        elif getattr(s, "fund_grade", "") == "weak":
+            score -= 2.0
+            risks.append(f"基本面:{getattr(s, 'fund_badge', '业绩承压')}")
         elif s.is_loss_making:
-            risks.append("最新财报亏损")
+            score -= 3.5
+            risks.append("最新财报亏损(纯题材博弈)")
 
         if s.reduce_warning:
             score -= 8.0

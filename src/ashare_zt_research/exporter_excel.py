@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -57,6 +58,22 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
 
     wb = Workbook()
+    f_map = report.fundamentals_map or {}
+
+    def _fund_pair(code: str) -> tuple[str, str]:
+        f = f_map.get(str(code or "").zfill(6)) or {}
+        return str(f.get("fund_badge") or ""), str(f.get("fund_summary") or f.get("fund_short") or "")
+
+    def _style_fund_cell(ws, r_i: int, col_i: int, badge: str) -> None:
+        if badge in ("🌟绩优高增", "💎低估绩优"):
+            ws.cell(row=r_i, column=col_i).font = RED_FONT
+            ws.cell(row=r_i, column=col_i).fill = RED_BG
+        elif badge == "🚨微收防ST":
+            ws.cell(row=r_i, column=col_i).font = GREEN_FONT
+            ws.cell(row=r_i, column=col_i).fill = GREEN_BG
+        elif badge.startswith(("⚠️", "📉")):
+            ws.cell(row=r_i, column=col_i).font = AMBER_FONT
+            ws.cell(row=r_i, column=col_i).fill = AMBER_BG
 
     # ------------------------------------------------------------------
     # Sheet 1: 涨停明细与过程复盘 (Primary working sheet)
@@ -101,11 +118,14 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "龙虎榜净买(万)",
         "精准概念标签",
         "主营业务简介",
+        "基本面评级",
+        "最新财报与估值摘要",
     ]
     ws_zt.append(headers)
     _style_header_row(ws_zt, 1, len(headers))
 
     for idx, st in enumerate(report.zt_stocks, start=1):
+        f_badge, f_sum = _fund_pair(st.code)
         row = [
             idx,
             st.code,
@@ -144,6 +164,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             round(st.lhb_net_amount / 1e4, 1) if st.on_lhb else "",
             "、".join(st.concepts[:10]),
             st.main_business,
+            f_badge or st.fund_badge,
+            f_sum or st.fund_summary,
         ]
         ws_zt.append(row)
         r_idx = idx + 1
@@ -155,12 +177,13 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.border = THIN_BORDER
             if is_zebra:
                 cell.fill = ZEBRA_FILL
-            if c_idx in (27, 28, 36, 37):
+            if c_idx in (27, 28, 36, 37, 39):
                 cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
             elif c_idx in (3, 7, 8, 9, 10, 22, 33, 34):
                 cell.alignment = Alignment(horizontal="left", vertical="center")
             else:
                 cell.alignment = Alignment(horizontal="center", vertical="center")
+        _style_fund_cell(ws_zt, r_idx, 38, f_badge or st.fund_badge)
 
         # Highlights
         if st.consecutive_boards >= 2:
@@ -194,7 +217,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_zt.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(report.zt_stocks) + 1}"
     _apply_table_widths(
         ws_zt,
-        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 12, 12, 12, 12, 14, 12, 11, 10, 12, 46, 38, 14, 12, 14, 9, 14, 18, 14, 36, 40],
+        [6, 10, 12, 9, 8, 11, 16, 13, 12, 18, 9, 11, 11, 9, 11, 11, 9, 12, 12, 12, 12, 14, 12, 11, 10, 12, 46, 38, 14, 12, 14, 9, 14, 18, 14, 36, 40, 14, 48],
     )
 
     # ------------------------------------------------------------------
@@ -886,10 +909,13 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "MA20",
         "MA60",
         "形态测算说明",
+        "基本面评级",
+        "最新财报与估值摘要",
     ]
     ws_ma.append(ma_headers)
     _style_header_row(ws_ma, 1, len(ma_headers))
     for i, m in enumerate(report.market_ma_align_stocks, start=1):
+        f_badge, f_sum = _fund_pair(m.code)
         perm_txt = (
             "⚠️科创板(需权限)"
             if m.board_type == "科创板"
@@ -927,6 +953,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 m.ma20,
                 m.ma60 if m.ma60 > 0 else "",
                 m.ma_align_note,
+                f_badge,
+                f_sum,
             ]
         )
         r_i = i + 1
@@ -936,10 +964,11 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (10, 30) else "center",
+                horizontal="left" if c_i in (10, 30, 32) else "center",
                 vertical="center",
-                wrap_text=(c_i in (10, 30)),
+                wrap_text=(c_i in (10, 30, 32)),
             )
+        _style_fund_cell(ws_ma, r_i, 31, f_badge)
         if m.ma_align_stage == "四线合一·刚突破":
             ws_ma.cell(row=r_i, column=3).font = RED_FONT
             ws_ma.cell(row=r_i, column=3).fill = RED_BG
@@ -964,7 +993,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_ma.auto_filter.ref = f"A1:{get_column_letter(len(ma_headers))}{len(report.market_ma_align_stocks) + 1}"
     _apply_table_widths(
         ws_ma,
-        [6, 11, 16, 10, 12, 10, 16, 13, 14, 28, 9, 11, 10, 11, 9, 11, 11, 12, 13, 12, 10, 11, 11, 10, 12, 9, 9, 9, 9, 48],
+        [6, 11, 16, 10, 12, 10, 16, 13, 14, 28, 9, 11, 10, 11, 9, 11, 11, 12, 13, 12, 10, 11, 11, 10, 12, 9, 9, 9, 9, 48, 14, 48],
     )
 
     # ------------------------------------------------------------------
@@ -1137,10 +1166,13 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "今日涨停",
         "叠加均线合一",
         "该弱不弱逻辑说明",
+        "基本面评级",
+        "最新财报与估值摘要",
     ]
     ws_ct.append(ct_headers)
     _style_header_row(ws_ct, 1, len(ct_headers))
     for i, x in enumerate(ct.get("items") or [], start=1):
+        f_badge, f_sum = _fund_pair(x.get("code", ""))
         bt = x.get("board_type", "主板")
         perm = "⚠️创业板(需权限)" if bt == "创业板" else ("⚠️科创板(需权限)" if bt == "科创板" else ("北交所(需权限)" if bt == "北交所" else "主板(可直接买卖)"))
         ind_str = x.get("industry", "") + (f"·{x.get('sub_industry')}" if x.get("sub_industry") else "")
@@ -1167,6 +1199,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 "涨停" if x.get("is_zt_today") else "",
                 x.get("ma_align_stage", ""),
                 x.get("resilience_note", ""),
+                f_badge,
+                f_sum,
             ]
         )
         r_i = i + 1
@@ -1176,10 +1210,11 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (9, 10, 21) else "center",
+                horizontal="left" if c_i in (9, 10, 21, 23) else "center",
                 vertical="center",
-                wrap_text=(c_i in (10, 21)),
+                wrap_text=(c_i in (10, 21, 23)),
             )
+        _style_fund_cell(ws_ct, r_i, 22, f_badge)
         if x.get("tier") == "逆势大涨·领涨突围":
             ws_ct.cell(row=r_i, column=3).font = RED_FONT
             ws_ct.cell(row=r_i, column=3).fill = RED_BG
@@ -1197,7 +1232,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
 
     ws_ct.freeze_panes = "F2"
     ws_ct.auto_filter.ref = f"A1:{get_column_letter(len(ct_headers))}{ws_ct.max_row}"
-    _apply_table_widths(ws_ct, [6, 11, 18, 10, 12, 16, 13, 14, 18, 26, 13, 14, 15, 13, 14, 11, 11, 10, 9, 15, 48])
+    _apply_table_widths(ws_ct, [6, 11, 18, 10, 12, 16, 13, 14, 18, 26, 13, 14, 15, 13, 14, 11, 11, 10, 9, 15, 48, 14, 48])
 
     # ------------------------------------------------------------------
     # Sheet 14: 高占比资金抢筹榜 (主力净入÷流通市值 + 主力净入÷成交额)
@@ -1235,10 +1270,13 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "次日上涨潜力依据",
         "次日砸盘风险隐患",
         "双口径抢筹拆解说明",
+        "基本面评级",
+        "最新财报与估值摘要",
     ]
     ws_ci.append(ci_headers)
     _style_header_row(ws_ci, 1, len(ci_headers))
     for i, x in enumerate(ci.get("items") or [], start=1):
+        f_badge, f_sum = _fund_pair(x.get("code", ""))
         bt = x.get("board_type", "主板")
         perm = "⚠️创业板(需权限)" if bt == "创业板" else ("⚠️科创板(需权限)" if bt == "科创板" else ("北交所(需权限)" if bt == "北交所" else "主板(可直接买卖)"))
         ind_str = x.get("industry", "") + (f"·{x.get('sub_industry')}" if x.get("sub_industry") else "")
@@ -1276,6 +1314,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 x.get("t1_potential_summary", ""),
                 x.get("t1_dump_risk_summary", ""),
                 x.get("inflow_note", ""),
+                f_badge or x.get("fund_badge", ""),
+                f_sum or x.get("fund_summary", ""),
             ]
         )
         r_i = i + 1
@@ -1285,10 +1325,11 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (11, 12, 28, 29, 30) else "center",
+                horizontal="left" if c_i in (11, 12, 28, 29, 30, 32) else "center",
                 vertical="center",
-                wrap_text=(c_i in (12, 28, 29, 30)),
+                wrap_text=(c_i in (12, 28, 29, 30, 32)),
             )
+        _style_fund_cell(ws_ci, r_i, 31, f_badge or str(x.get("fund_badge") or ""))
         if x.get("tier") == "重金扫货·锁仓主升":
             ws_ci.cell(row=r_i, column=3).font = RED_FONT
             ws_ci.cell(row=r_i, column=3).fill = RED_BG
@@ -1316,7 +1357,7 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
 
     ws_ci.freeze_panes = "J2"
     ws_ci.auto_filter.ref = f"A1:{get_column_letter(len(ci_headers))}{ws_ci.max_row}"
-    _apply_table_widths(ws_ci, [6, 11, 18, 16, 11, 11, 14, 10, 12, 16, 18, 26, 11, 10, 14, 13, 13, 15, 14, 14, 12, 11, 11, 10, 13, 9, 15, 44, 46, 50])
+    _apply_table_widths(ws_ci, [6, 11, 18, 16, 11, 11, 14, 10, 12, 16, 18, 26, 11, 10, 14, 13, 13, 15, 14, 14, 12, 11, 11, 10, 13, 9, 15, 44, 46, 50, 14, 48])
 
     # ------------------------------------------------------------------
     # Sheet 15: 全维多模块共振严选 (跨全模块交叉验证核心标的)
@@ -1342,11 +1383,14 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
         "流通市值(亿)",
         "全方位入选逻辑拆解",
         "安全与排雷核验",
+        "基本面评级",
+        "最新财报与估值摘要",
     ]
     ws_om.append(om_headers)
     _style_header_row(ws_om, 1, len(om_headers))
     b_title_map = {b.get("key"): b.get("title", "") for b in (om.get("buckets") or [])}
     for i, x in enumerate(om.get("items") or [], start=1):
+        f_badge, f_sum = _fund_pair(x.get("code", ""))
         bt = x.get("board_type", "主板")
         perm = "⚠️创业板(需权限)" if bt == "创业板" else ("⚠️科创板(需权限)" if bt == "科创板" else ("北交所(需权限)" if bt == "北交所" else "主板(可直接买卖)"))
         ws_om.append(
@@ -1369,6 +1413,8 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
                 round(x.get("circulating_mv", 0) / 1e8, 2),
                 x.get("reason_summary", ""),
                 x.get("safety_note", ""),
+                f_badge or x.get("fund_badge", ""),
+                f_sum or x.get("fund_summary", ""),
             ]
         )
         r_i = i + 1
@@ -1378,16 +1424,17 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
             cell.font = BODY_FONT
             cell.border = THIN_BORDER
             cell.alignment = Alignment(
-                horizontal="left" if c_i in (8, 9, 12, 17, 18) else "center",
+                horizontal="left" if c_i in (8, 9, 12, 17, 18, 20) else "center",
                 vertical="center",
-                wrap_text=(c_i in (9, 12, 17)),
+                wrap_text=(c_i in (9, 12, 17, 20)),
             )
+        _style_fund_cell(ws_om, r_i, 19, f_badge or str(x.get("fund_badge") or ""))
         ws_om.cell(row=r_i, column=2).font = RED_FONT
         ws_om.cell(row=r_i, column=10).font = RED_FONT if x.get("pct_chg", 0) >= 0 else GREEN_FONT
 
     ws_om.freeze_panes = "G2"
     ws_om.auto_filter.ref = f"A1:{get_column_letter(len(om_headers))}{ws_om.max_row}"
-    _apply_table_widths(ws_om, [6, 11, 11, 24, 10, 12, 16, 14, 24, 11, 10, 28, 14, 13, 11, 12, 56, 26])
+    _apply_table_widths(ws_om, [6, 11, 11, 24, 10, 12, 16, 14, 24, 11, 10, 28, 14, 13, 11, 12, 56, 26, 14, 48])
 
     # ------------------------------------------------------------------
     # Sheet 16: 上期严选次日实盘验证与归因复盘
@@ -1565,6 +1612,66 @@ def export_excel(report: DailyResearchReport, output_path: Path | str) -> Path:
     ws_ht.freeze_panes = "E2"
     ws_ht.auto_filter.ref = f"A1:{get_column_letter(len(ht_headers))}{ws_ht.max_row}"
     _apply_table_widths(ws_ht, [6, 18, 10, 12, 14, 18, 11, 10, 18, 18, 13, 15, 13, 20, 14, 14, 14, 14, 15, 16])
+
+    # ------------------------------------------------------------------
+    # Sheet 18: 关键日期节点与主力动向研判 (交割日 / 法定节假日 / 重磅会议 / 结账排雷)
+    # ------------------------------------------------------------------
+    cal_r = report.calendar_radar or {}
+    if cal_r.get("enabled") and (cal_r.get("events") or []):
+        ws_cal = wb.create_sheet("关键日期与主力动向研判")
+        cal_headers = [
+            "序号",
+            "节点状态",
+            "节点类别",
+            "影响级别",
+            "关键日期/窗口",
+            "关键节点名称",
+            "历年主力资金博弈规律",
+            "当日实盘主力动向判断",
+            "重点敏感板块",
+            "先手观察代表股",
+        ]
+        ws_cal.append(cal_headers)
+        _style_header_row(ws_cal, 1, len(cal_headers))
+        for idx_c, ev in enumerate(cal_r.get("events") or [], start=1):
+            samp_txt = "、".join(
+                f"{s.get('name')}({s.get('code')} {s.get('fund_badge', '')})"
+                for s in (ev.get("sample_stocks") or [])
+            )
+            ws_cal.append(
+                [
+                    idx_c,
+                    ev.get("offset_label", ""),
+                    ev.get("category", ""),
+                    ev.get("impact_level", ""),
+                    ev.get("date_display", ""),
+                    ev.get("title", ""),
+                    ev.get("main_force_rule", ""),
+                    ev.get("live_action_note", ""),
+                    "、".join(ev.get("focus_sectors") or []),
+                    samp_txt,
+                ]
+            )
+            r_i = idx_c + 1
+            ws_cal.row_dimensions[r_i].height = 38
+            for c_i in range(1, len(cal_headers) + 1):
+                cell = ws_cal.cell(row=r_i, column=c_i)
+                cell.font = BODY_FONT
+                cell.border = THIN_BORDER
+                cell.alignment = Alignment(
+                    horizontal="left" if c_i in (6, 7, 8, 9, 10) else "center",
+                    vertical="center",
+                    wrap_text=(c_i in (6, 7, 8, 9, 10)),
+                )
+            if ev.get("status") == "today":
+                ws_cal.cell(row=r_i, column=2).font = RED_FONT
+                ws_cal.cell(row=r_i, column=2).fill = RED_BG
+            elif ev.get("status") == "imminent":
+                ws_cal.cell(row=r_i, column=2).font = AMBER_FONT
+                ws_cal.cell(row=r_i, column=2).fill = AMBER_BG
+        ws_cal.freeze_panes = "F2"
+        ws_cal.auto_filter.ref = f"A1:{get_column_letter(len(cal_headers))}{ws_cal.max_row}"
+        _apply_table_widths(ws_cal, [6, 18, 13, 14, 18, 32, 48, 54, 24, 34])
 
     wb.save(out)
     return out

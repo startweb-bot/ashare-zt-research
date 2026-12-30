@@ -9,8 +9,14 @@ from typing import Any
 import pandas as pd
 
 from .anomaly import evaluate_anomaly_control, finalize_zt_anomaly_triggers
+from .calendar_radar import build_key_calendar_tactics_radar
 from .capital_inflow import enrich_capital_inflow_dual_outlook
 from .fetcher import code_to_board_type, code_to_market, format_hhmmss, now_cst
+from .fundamentals import (
+    apply_fundamentals_to_zt_stocks,
+    build_report_fundamentals_map,
+    collect_visible_stocks_meta,
+)
 from .huatai import build_huatai_zhangle_radar
 from .ma_align import classify_four_tier_order_flow
 from .synthesis import build_omni_resonance_picks
@@ -1000,6 +1006,33 @@ def build_daily_report(
     # 5.68 Intraday seal-order change & broken-board duration analysis
     apply_seal_order_analysis(zt_stocks, zb_stocks, seal_events_raw or {})
 
+    # 5.69 Bulk company fundamentals & ST-redline grading across all visible report stocks
+    fundamentals_map: dict[str, dict[str, Any]] = {}
+    if fetcher is not None:
+        try:
+            vis_codes, vis_names, vis_prices = collect_visible_stocks_meta(
+                zt_stocks=zt_stocks,
+                zb_stocks=zb_stocks,
+                dt_stocks=dt_stocks,
+                prev_zt_stocks=prev_zt_stocks,
+                lhb_stocks=lhb_stocks,
+                market_ma_raw=market_ma_scan_raw,
+                capital_inflow_radar=capital_inflow_raw,
+                counter_trend_resisters=counter_trend_raw,
+                omni_verification=omni_verification_raw,
+                big_money_radar=big_money_radar_raw,
+            )
+            fundamentals_map = build_report_fundamentals_map(
+                fetcher=fetcher,
+                date_yyyymmdd=date_yyyymmdd,
+                codes=vis_codes,
+                names_map=vis_names,
+                prices_map=vis_prices,
+            )
+            apply_fundamentals_to_zt_stocks(zt_stocks, fundamentals_map)
+        except Exception as exc:
+            print(f"[warn] 全站个股基本面批量评级模块运行异常，已安全降级: {exc}")
+
     # 5.7 Multi-factor potential-stock scoring
     score_potential_stocks(zt_stocks, theme_clusters, policy_signals)
 
@@ -1210,6 +1243,24 @@ def build_daily_report(
         except Exception as exc:
             print(f"[warn] 华泰涨乐九转筹码与研报板块模块运行异常，已安全降级: {exc}")
 
+    # Top up fundamentals_map with any additional Huatai focus stocks if needed
+    if fetcher is not None and huatai_radar:
+        try:
+            ht_codes, ht_names, ht_prices = collect_visible_stocks_meta(huatai_radar=huatai_radar)
+            extra_ht = [c for c in ht_codes if c not in fundamentals_map]
+            if extra_ht:
+                fundamentals_map.update(
+                    build_report_fundamentals_map(
+                        fetcher=fetcher,
+                        date_yyyymmdd=date_yyyymmdd,
+                        codes=extra_ht,
+                        names_map=ht_names,
+                        prices_map=ht_prices,
+                    )
+                )
+        except Exception:
+            pass
+
     if capital_inflow_raw and capital_inflow_raw.get("items"):
         try:
             enrich_capital_inflow_dual_outlook(
@@ -1224,6 +1275,7 @@ def build_daily_report(
                 counter_trend_resisters=counter_trend_raw,
                 theme_clusters=theme_clusters,
                 policy_signals=policy_signals,
+                fundamentals_map=fundamentals_map,
             )
         except Exception as exc:
             print(f"[warn] 高占比资金抢筹次日双面研判(潜力vs砸盘风险)运行异常，已安全降级: {exc}")
@@ -1237,7 +1289,27 @@ def build_daily_report(
         theme_clusters=theme_clusters,
         policy_signals=policy_signals,
         big_money_radar=big_money_radar_raw,
+        fundamentals_map=fundamentals_map,
     )
+
+    calendar_radar: dict[str, Any] = {}
+    try:
+        calendar_radar = build_key_calendar_tactics_radar(
+            date_yyyymmdd=date_yyyymmdd,
+            market_overview=market_overview,
+            sentiment=sentiment,
+            zt_stocks=zt_stocks,
+            dt_stocks=dt_stocks,
+            lhb_stocks=lhb_stocks,
+            policy_items=policy_items,
+            policy_signals=policy_signals,
+            capital_inflow_radar=capital_inflow_raw,
+            big_money_radar=big_money_radar_raw,
+            omni_picks=omni_picks,
+            fundamentals_map=fundamentals_map,
+        )
+    except Exception as exc:
+        print(f"[warn] 关键日期与主力动向研判雷达运行异常，已安全降级: {exc}")
 
     return DailyResearchReport(
         trade_date=date_dash,
@@ -1268,4 +1340,6 @@ def build_daily_report(
         market_ma_align_stocks=market_ma_stocks,
         market_ma_scan_meta=market_ma_scan_meta,
         huatai_radar=huatai_radar,
+        fundamentals_map=fundamentals_map,
+        calendar_radar=calendar_radar,
     )

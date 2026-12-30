@@ -330,6 +330,14 @@ class StockZTDetail:
     pb: float | None = None
     roe_pct: float | None = None
     is_loss_making: bool = False
+    fund_grade: str = ""  # high_growth / value_quality / improving / steady / weak / loss / st_risk
+    fund_badge: str = ""  # 🌟绩优高增 / 💎低估绩优 / 📈盈利增长 / ⚖️盈利稳健 / 📉业绩承压 / ⚠️业绩亏损 / 🚨微收防ST
+    fund_tone: str = "gray"
+    fund_score: float = 50.0
+    st_risk_flag: bool = False
+    st_risk_note: str = ""
+    fund_short: str = ""
+    fund_summary: str = ""
     ann_tags: list[str] = field(default_factory=list)  # 减持计划 / 并购重组 / 回购增持 / 异动核查 / 监管问询
     ann_highlights: list[str] = field(default_factory=list)  # 近15日重要公告标题
     reduce_warning: bool = False  # 近期存在减持/立案/监管利空公告
@@ -581,3 +589,5 @@ class DailyResearchReport:
     market_ma_align_stocks: list[MarketMAAlignStock] = field(default_factory=list)
     market_ma_scan_meta: dict[str, Any] = field(default_factory=dict)
     huatai_radar: dict[str, Any] = field(default_factory=dict)
+    fundamentals_map: dict[str, dict[str, Any]] = field(default_factory=dict)
+    calendar_radar: dict[str, Any] = field(default_factory=dict)

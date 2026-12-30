@@ -48,8 +48,10 @@ def build_omni_resonance_picks(
     theme_clusters: list[Any],
     policy_signals: list[Any],
     big_money_radar: dict[str, Any] | None = None,
+    fundamentals_map: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Synthesize top high-conviction picks across all modules with strict risk filtering."""
+    f_map = fundamentals_map or {}
     zt_by_code = {s.code: s for s in (zt_stocks or [])}
     ci_by_code = {
         str(x.get("code") or "").zfill(6): x
@@ -214,6 +216,12 @@ def build_omni_resonance_picks(
 
         if ci and ci.get("t1_verdict_code") == "high_dump_risk" and float(ci.get("t1_dump_risk_score") or 0.0) >= 48.0:
             # Exclude severe T+1 bull-trap / dump-risk stocks (e.g. failed limit-up blow-outs or deep upper-shadow traps)
+            excluded_risk_count += 1
+            continue
+
+        f_prof = f_map.get(code) or {}
+        if bool(f_prof.get("st_risk_flag")):
+            # Hard-exclude financial delisting *ST redline stocks (annualized revenue <3亿 main / <1亿 20cm + loss, or BPS<=0)
             excluded_risk_count += 1
             continue
 
@@ -461,6 +469,25 @@ def build_omni_resonance_picks(
             else:
                 tags.append({"text": "🔥九转红9加速", "tone": "amber"})
 
+        # Dimension H: Company Fundamental Quality & Valuation Cushion (公司基本面核验)
+        f_grade = str(f_prof.get("fund_grade") or "")
+        f_badge = str(f_prof.get("fund_badge") or "")
+        f_short = str(f_prof.get("fund_short") or "")
+        if f_grade in ("high_growth", "value_quality"):
+            dims.append("绩优基本面")
+            score += 7.5 if f_grade == "high_growth" else 6.0
+            tags.append({"text": f_badge, "tone": "up" if f_grade == "high_growth" else "blue"})
+            if f_short:
+                reasons.append(f"基本面{f_badge[1:]}({f_short})")
+        elif f_grade == "improving":
+            score += 3.5
+            tags.append({"text": f_badge, "tone": "blue"})
+        elif f_grade == "weak":
+            score -= 2.5
+        elif f_grade == "loss":
+            score -= 4.5
+            tags.append({"text": f_badge or "⚠️业绩亏损", "tone": "amber"})
+
         uniq_dims = list(dict.fromkeys(dims))
         dim_count = len(uniq_dims)
 
@@ -505,6 +532,8 @@ def build_omni_resonance_picks(
             safety_bits.append("⚠️日K红9注意冲高分歧")
         elif chip_tag in ("⛰️低位单峰突破", "🔒筹码单峰锁仓"):
             safety_bits.append(f"筹码集中{conc_90:.1f}%")
+        if f_badge and f_grade not in ("", "unknown"):
+            safety_bits.append(f"{f_badge}({f_short.split(' · ')[0]})" if f_short else f_badge)
 
         bucket_title = dict((k, t) for k, t, _ in OMNI_BUCKETS).get(bucket, "")
         evaluated.append(
@@ -528,9 +557,12 @@ def build_omni_resonance_picks(
                 "omni_score": omni_score,
                 "dim_count": dim_count,
                 "dimensions": uniq_dims,
-                "tags": tags[:5],
+                "tags": tags[:6],
                 "reason_summary": "；".join(reasons[:3]),
                 "safety_note": " · ".join(safety_bits),
+                "fund_grade": f_grade,
+                "fund_badge": f_badge,
+                "fund_short": f_short,
                 "main_net_amount": round(main_net, 2),
                 "main_net_mv_pct": round(mv_pct, 2),
                 "main_net_pct": round(amt_pct, 1),

@@ -814,6 +814,7 @@ def enrich_capital_inflow_dual_outlook(
     counter_trend_resisters: dict[str, Any] | None = None,
     theme_clusters: list[Any] | None = None,
     policy_signals: list[Any] | None = None,
+    fundamentals_map: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate every high-ratio capital inflow stock from TWO sides for T+1 trading:
 
@@ -876,8 +877,18 @@ def enrich_capital_inflow_dual_outlook(
     caution_cnt = 0
     high_dump_cnt = 0
 
+    f_map = fundamentals_map or {}
+
     for it in items:
         code = str(it.get("code") or "").zfill(6)
+        f_prof = f_map.get(code) or {}
+        if f_prof:
+            it["fund_grade"] = f_prof.get("fund_grade", "")
+            it["fund_badge"] = f_prof.get("fund_badge", "")
+            it["fund_tone"] = f_prof.get("fund_tone", "gray")
+            it["fund_score"] = f_prof.get("fund_score", 50.0)
+            it["st_risk_flag"] = bool(f_prof.get("st_risk_flag"))
+            it["fund_short"] = f_prof.get("fund_short", "")
         z = zt_by_code.get(code)
         zb = zb_by_code.get(code)
         pz = pz_by_code.get(code)
@@ -1066,6 +1077,16 @@ def enrich_capital_inflow_dual_outlook(
             pot_tags.append(f"🛡️分歧活口+{ex_pct:.1f}%")
             pot_reasons.append(f"在近期强势赛道「{ws_name}」单日回调中逆势走强")
 
+        # A7. Company Fundamental Support (绩优高增 / 低估绩优 / 扭亏改善)
+        f_grade = str(f_prof.get("fund_grade") or "")
+        if f_grade in ("high_growth", "value_quality"):
+            pot_score += 7.0
+            pot_tags.append(str(f_prof.get("fund_badge") or "🌟绩优基本面"))
+            pot_reasons.append(f"基本面扎实({f_prof.get('fund_short')})，具备中线资金锁仓安全垫")
+        elif f_grade == "improving":
+            pot_score += 3.5
+            pot_tags.append(str(f_prof.get("fund_badge") or "📈盈利增长"))
+
         if not pot_reasons:
             pot_reasons.append(f"当日主力净入+{_fmt_short_yuan(main_net)}(占流{mv_pct:.2f}%/净占{amt_pct:.1f}%)主动建仓")
 
@@ -1243,11 +1264,20 @@ def enrich_capital_inflow_dual_outlook(
             risk_tags.append(f"📊放量滞涨({vol_ratio_5d:.1f}x)")
             risk_reasons.append(f"放量至5日均量{vol_ratio_5d:.1f}倍但仅涨{pct_chg:+.2f}%，上方潜伏抛压沉重")
 
-        # B6. Hard F10 share unlock / insider reduction landmines
+        # B6. Hard F10 share unlock / insider reduction & financial delisting *ST redline landmines
         if z is not None and (bool(_obj_get(z, "unlock_warning", False)) or bool(_obj_get(z, "reduce_warning", False))):
             risk_score += 30.0
             risk_tags.append("💣解禁/减持排雷预警")
             risk_reasons.append("存在近期大额限售解禁或股东减持计划公告，严防大资金拉高掩护出货")
+
+        if bool(f_prof.get("st_risk_flag")):
+            risk_score += 22.0
+            risk_tags.append("🚨微收亏损防年报ST")
+            risk_reasons.append(str(f_prof.get("st_risk_note") or "营收低于退市新规红线且亏损，警惕年报业绩预告*ST风险"))
+        elif f_grade == "loss" and _safe_float(f_prof.get("profit_yoy_pct"), 0.0) <= -70.0:
+            risk_score += 8.0
+            risk_tags.append("⚠️业绩大亏纯博弈")
+            risk_reasons.append(f"财报亏损扩大({f_prof.get('fund_short')})，缺乏业绩支撑属纯资金情绪博弈")
 
         risk_score = round(max(8.0, min(97.0, risk_score)), 1)
         net_edge = round(pot_score - risk_score * 0.78, 1)
